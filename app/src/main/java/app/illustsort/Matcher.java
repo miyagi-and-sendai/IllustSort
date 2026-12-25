@@ -8,6 +8,9 @@ import java.util.Map;
 /** Each category is an existing album. Its name is never interpreted as a prompt. */
 final class Matcher {
     static final int N=768;
+    /** Lead over the second album. An album read only in part may hide a closer match. */
+    static final float LEAD=.09f, CAREFUL=.15f;
+    float lead=LEAD;
     static final class Example {
         final String key;
         final float[] scene, character;
@@ -38,6 +41,27 @@ final class Matcher {
         return find(scene,character,margin,null,null);
     }
     Verdict find(float[] scene,float[] character,float margin,Map<String,Float> scores,String excludedKey) {
+        return find(scene,character,margin,scores,excludedKey,2);
+    }
+    /**
+     * Leave each example out in turn and see whether the others still find its album.
+     * Returns the albums that need more examples. Near copies would only prove themselves.
+     */
+    java.util.Set<String> weak() {
+        java.util.Set<String> result=new java.util.HashSet<>();
+        for (Map.Entry<String,List<Example>> entry:albums.entrySet()) {
+            List<Example> tried=Rules.sample(entry.getValue(),Examples.FIRST);
+            int found=0;
+            for (Example e:tried) {
+                Verdict v=find(e.scene,e.character,1,null,e.key,.98f);
+                if (v.label.equals(entry.getKey())) found++;
+                else if (v.ready()) { result.add(entry.getKey()); result.add(v.label); }
+            }
+            if (found*5<tried.size()*4) result.add(entry.getKey());
+        }
+        return result;
+    }
+    Verdict find(float[] scene,float[] character,float margin,Map<String,Float> scores,String excludedKey,float twin) {
         if (albums.isEmpty()) throw new IllegalStateException("참고할 그림을 읽을 수 없어요.");
         float first=-2, runnerUp=-2, matchedCharacter=-1, matchedScene=-1;
         String label="", example="";
@@ -50,7 +74,9 @@ final class Matcher {
             Example sceneRef=null;
             for (Example ref:entry.getValue()) {
                 if (ref.key.equals(excludedKey)) continue;
-                float c=Rules.dot(character,ref.character), s=Rules.dot(scene,ref.scene);
+                float s=Rules.dot(scene,ref.scene);
+                if (s>=twin) continue;
+                float c=Rules.dot(character,ref.character);
                 strongestIdentity=Math.max(strongestIdentity,c);
                 // Work-level evidence needs two different examples. Reposts of the
                 // same picture cannot provide both votes.
@@ -68,8 +94,9 @@ final class Matcher {
             if (sceneRef==null) continue;
             if (nearest>.84f) {
                 for (Example ref:entry.getValue()) {
-                    if (ref!=sceneRef && !ref.key.equals(excludedKey) && Rules.dot(sceneRef.scene,ref.scene)<.98f)
-                        supporting=Math.max(supporting,Rules.dot(scene,ref.scene));
+                    if (ref==sceneRef || ref.key.equals(excludedKey) || Rules.dot(sceneRef.scene,ref.scene)>=.98f) continue;
+                    float s=Rules.dot(scene,ref.scene);
+                    if (s<twin) supporting=Math.max(supporting,s);
                 }
             }
             if (nearest>workBest) {
@@ -88,13 +115,14 @@ final class Matcher {
         }
         boolean characterMatch=matchedCharacter>=.66f;
         boolean visualMatch=matchedScene>=.925f;
-        boolean ambiguous=first-runnerUp<.09f;
+        boolean ambiguous=first-runnerUp<lead;
         boolean strong=margin>=.005f && !ambiguous && (characterMatch || visualMatch);
         boolean work=margin>=.012f && albums.size()>=2 && workBest>=.89f && evidence>=.85f &&
                 workBest-workSecond>=.065f && strongestIdentity<.55f;
         if (work) return new Verdict(workLabel,workLabel,"같은 작품 앨범의 여러 그림과 닮았어요.",workExample);
         String reason;
-        if (ambiguous) reason="두 앨범의 그림이 비슷해요.";
+        if (ambiguous && first-runnerUp>=LEAD) reason="예시를 더 읽은 뒤 다시 확인할게요.";
+        else if (ambiguous) reason="두 앨범의 그림이 비슷해요.";
         else if (strong) reason=characterMatch ? "캐릭터의 생김새가 비슷해요." : "그림의 구도와 색감이 비슷해요.";
         else reason="닮은 예시가 충분하지 않아요.";
         // Suppress even the hint if there is no evidence for it.

@@ -158,14 +158,14 @@ public final class MainActivity extends Activity implements Organizer.Listener {
     @Override protected void onStart() {
         super.onStart();
         active=true;
-        org.listener=this;
+        org.attach(this);
         if (!permissionOpen && awaiting.isEmpty() && undoing==null) reconnect();
     }
     @Override protected void onStop() {
         active=false;
         main.removeCallbacks(refresh);
         if (observing) { getContentResolver().unregisterContentObserver(observer); observing=false; }
-        if (org.listener==this) org.listener=null;
+        org.detach(this);
         super.onStop();
     }
     @Override protected void onDestroy() {

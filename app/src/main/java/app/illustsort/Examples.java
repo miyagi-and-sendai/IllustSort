@@ -10,6 +10,8 @@ import java.util.Set;
 /** User labels and derived feature blobs have separate lifetimes. A photo gets one vote. */
 final class Examples {
     static final int OMIT=-1, ASSIGNED=0, PICKED=1, MAX=128;
+    /** Enough for a first answer. Only albums that need more go on to MAX. */
+    static final int FIRST=16;
     static final class Mark {
         final String stamp,label;
         final int kind;
@@ -18,8 +20,11 @@ final class Examples {
     final Map<String,Mark> marks=new LinkedHashMap<>();
     final Map<String,String> cache=new HashMap<>();
     final Map<String,Photo> personal=new LinkedHashMap<>(), active=new LinkedHashMap<>();
+    private static final int RECENT=6;
     private final Map<String,String> activeLabels=new HashMap<>();
     private final Map<String,List<Photo>> albums=new LinkedHashMap<>();
+    /** Chosen but not analysed yet. A review of the first ones decides whether they are needed. */
+    final Map<String,List<Photo>> waiting=new LinkedHashMap<>();
     int missing;
 
     Mark locate(Photo photo,Move move) {
@@ -51,7 +56,7 @@ final class Examples {
         if (normal.size()<=remaining) { out.addAll(normal); return out; }
         // Preserve existing representatives when a slot changes. Resampling an entire
         // large album after each confirmation would waste nearly all of its cache.
-        int recent=Math.min(6,remaining);
+        int recent=Math.min(RECENT,remaining);
         out.addAll(normal.subList(0,recent));
         if (out.size()==limit) return out;
         List<T> unseen=new ArrayList<>();
@@ -64,6 +69,16 @@ final class Examples {
         if (remaining==1) out.add(unseen.get(unseen.size()-1));
         else out.addAll(Rules.sample(unseen,remaining));
         return out;
+    }
+    /** The user's own examples, the newest pictures and finished work always count. */
+    static <T> List<T> later(List<T> chosen,int kept,java.util.function.Predicate<T> cached) {
+        List<T> open=new ArrayList<>();
+        int ready=0;
+        for (int i=0;i<chosen.size();i++)
+            if (i<kept || cached.test(chosen.get(i))) ready++; else open.add(chosen.get(i));
+        int more=Math.min(open.size(),Math.max(0,FIRST-ready));
+        if (more>0) open.removeAll(new java.util.HashSet<>(Rules.sample(open,more)));
+        return open;
     }
     private boolean cached(Photo photo) { return photo.fingerprint().equals(cache.get(photo.key)); }
     void prepare(Set<String> labels) {
@@ -81,7 +96,12 @@ final class Examples {
         for (String label:labels) {
             List<Photo> chosen=sample(pins.getOrDefault(label,List.of()),direct.getOrDefault(label,List.of()),
                     albums.getOrDefault(label,List.of()),cap,this::cached);
+            int kept=Math.min(chosen.size(),pins.getOrDefault(label,List.of()).size()+direct.getOrDefault(label,List.of()).size()+RECENT);
+            List<Photo> later=later(chosen,kept,this::cached);
+            if (!later.isEmpty()) waiting.put(label,later);
+            Set<Photo> skipped=new java.util.HashSet<>(later);
             for (Photo p:chosen) {
+                if (skipped.contains(p)) continue;
                 active.put(p.key,p);
                 activeLabels.put(p.key,label);
                 if (!cached(p)) missing++;

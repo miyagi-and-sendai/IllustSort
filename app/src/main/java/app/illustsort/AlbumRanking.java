@@ -10,41 +10,55 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Similarity scores are for ordering the picker only. Unknown scores sort last. */
+/**
+ * Similarity scores are for ordering the picker only. Unknown scores sort last.
+ * A score depends on one album's examples, so a change there leaves the others valid.
+ */
 final class AlbumRanking {
-    final List<String> labels;
-    final String signature;
+    static final String FORMAT=Engine.REVISION+"|albums";
+    private final Map<String,Long> signatures=new LinkedHashMap<>();
 
-    AlbumRanking(Examples book) {
-        java.util.Set<String> names=new java.util.TreeSet<>();
-        try {
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");
-            update(digest,Engine.REVISION);
-            for (Photo p:book.active.values()) {
-                String label=book.activeLabel(p);
-                names.add(label);
-                update(digest,label); update(digest,p.key); update(digest,p.fingerprint());
-            }
-            signature=java.util.Base64.getEncoder().encodeToString(digest.digest());
-        } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
-        labels=new ArrayList<>(names);
+    AlbumRanking(Examples book) { this(book,Collections.emptySet()); }
+    /** Grown albums use their waiting examples too. */
+    AlbumRanking(Examples book,java.util.Set<String> grown) {
+        Map<String,List<String>> members=new java.util.TreeMap<>();
+        for (Photo p:book.active.values()) add(members,book.activeLabel(p),p);
+        for (String label:grown) for (Photo p:book.waiting.getOrDefault(label,List.of())) add(members,label,p);
+        members.forEach((label,photos)->{
+            Collections.sort(photos);
+            try {
+                MessageDigest digest=MessageDigest.getInstance("SHA-256");
+                update(digest,label);
+                for (String photo:photos) update(digest,photo);
+                signatures.put(label,ByteBuffer.wrap(digest.digest()).getLong());
+            } catch (java.security.NoSuchAlgorithmException e) { throw new AssertionError(e); }
+        });
+    }
+    private static void add(Map<String,List<String>> members,String label,Photo p) {
+        members.computeIfAbsent(label,k->new ArrayList<>()).add(p.key+'\0'+p.fingerprint());
     }
     private static void update(MessageDigest digest,String value) {
         digest.update(value.getBytes(StandardCharsets.UTF_8)); digest.update((byte)0);
     }
+    java.util.Set<String> labels() { return signatures.keySet(); }
+    String signature() { return signatures.toString(); }
     byte[] pack(Map<String,Float> scores) {
-        ByteBuffer bytes=ByteBuffer.allocate(labels.size()*4);
-        for (String key:labels) bytes.putFloat(scores.getOrDefault(key,Float.NaN));
-        return bytes.array();
+        ByteBuffer bytes=ByteBuffer.allocate(scores.size()*12);
+        scores.forEach((label,score)->{
+            Long signature=signatures.get(label);
+            if (signature!=null && Float.isFinite(score)) bytes.putLong(signature).putFloat(score);
+        });
+        return java.util.Arrays.copyOf(bytes.array(),bytes.position());
     }
+    /** Returns only the albums whose examples have not changed since. */
     Map<String,Float> unpack(byte[] raw) {
-        if (raw==null || raw.length!=labels.size()*4) return Collections.emptyMap();
-        ByteBuffer b=ByteBuffer.wrap(raw);
+        Map<Long,Float> saved=new java.util.HashMap<>();
+        for (ByteBuffer b=ByteBuffer.wrap(raw);b.remaining()>=12;) saved.put(b.getLong(),b.getFloat());
         Map<String,Float> result=new LinkedHashMap<>();
-        for (String key:labels) {
-            float v=b.getFloat();
-            if (Float.isFinite(v)) result.put(key,v);
-        }
+        signatures.forEach((label,signature)->{
+            Float score=saved.get(signature);
+            if (score!=null) result.put(label,score);
+        });
         return result;
     }
     static final class Aggregate {

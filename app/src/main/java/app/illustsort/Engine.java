@@ -32,40 +32,63 @@ final class Engine implements AutoCloseable {
         return Rules.normalize(ccip.run(image));
     }
     static final int FEATURE_BYTES=8*Matcher.N;
-    boolean reference(Photo p,String label,Store db) throws Exception {
-        byte[] cached=db.feature(p);
-        float[] s, c;
-        boolean reuse=cached!=null && cached.length==FEATURE_BYTES;
-        if (reuse) {
-            s=new float[Matcher.N]; c=new float[Matcher.N];
-            ByteBuffer.wrap(cached).asFloatBuffer().get(s).get(c);
-        } else {
-            Bitmap image=Vision.decode(context,p.uri,768);
-            try { s=scene(image); c=character(image); }
-            finally { image.recycle(); }
-            ByteBuffer out=ByteBuffer.allocate(8*Matcher.N);
-            out.asFloatBuffer().put(s).put(c);
-            db.feature(p,out.array());
-        }
-        matcher.add(label,new Matcher.Example(p.key,s,c));
-        return !reuse;
+    private static float[][] saved(Photo p,Store db) {
+        byte[] raw=db.feature(p);
+        if (raw==null || raw.length!=FEATURE_BYTES) return null;
+        float[][] pair=new float[2][Matcher.N];
+        ByteBuffer.wrap(raw).asFloatBuffer().get(pair[0]).get(pair[1]);
+        return pair;
     }
-    Verdict classify(Bitmap image) throws Exception {
+    private static void save(Photo p,float[] scene,float[] character,Store db) {
+        ByteBuffer out=ByteBuffer.allocate(FEATURE_BYTES);
+        out.asFloatBuffer().put(scene).put(character);
+        db.feature(p,out.array());
+    }
+    /** Uses the stored vectors. False when this picture has to be analysed first. */
+    boolean reference(Photo p,String label,Store db) {
+        float[][] pair=saved(p,db);
+        if (pair!=null) matcher.add(label,new Matcher.Example(p.key,pair[0],pair[1]));
+        return pair!=null;
+    }
+    void reference(Photo p,String label,Store db,Bitmap image) throws Exception {
+        float[] s=scene(image), c=character(image);
+        save(p,s,c,db);
+        matcher.add(label,new Matcher.Example(p.key,s,c));
+    }
+    java.util.Set<String> weak() { return matcher.weak(); }
+    void careful(boolean on) { matcher.lead=on?Matcher.CAREFUL:Matcher.LEAD; }
+
+    /** The vectors stay with the picture, so a later comparison needs no model. */
+    Verdict classify(Bitmap image,Photo p,Store db) throws Exception {
         float[] s=scene(image);
         float margin=Matcher.artMargin(s,prompts);
         if (margin<-.012f) return Verdict.skip("사진이나 화면 캡처로 보여요.");
+        float[] c=character(image);
+        save(p,s,c,db);
+        return compare(s,c,margin);
+    }
+    /** Null when nothing is stored for this picture. */
+    Verdict recall(Photo p,Store db) {
+        float[][] pair=saved(p,db);
+        return pair==null?null:compare(pair[0],pair[1],Matcher.artMargin(pair[0],prompts));
+    }
+    private Verdict compare(float[] s,float[] c,float margin) {
         java.util.Map<String,Float> scores=new java.util.LinkedHashMap<>();
-        Verdict result=matcher.find(s,character(image),margin,scores,null);
+        Verdict result=matcher.find(s,c,margin,scores,null);
         result.scores=scores;
         return result;
     }
-    java.util.Map<String,Float> rank(Photo p) throws Exception {
-        Bitmap image=Vision.decode(context,p.uri,EDGE);
-        try {
-            java.util.Map<String,Float> scores=new java.util.LinkedHashMap<>();
-            matcher.find(scene(image),character(image),0,scores,p.key);
-            return scores;
-        } finally { image.recycle(); }
+    java.util.Map<String,Float> rank(Photo p,Store db) throws Exception {
+        float[][] pair=saved(p,db);
+        if (pair==null) {
+            Bitmap image=Vision.decode(context,p.uri,EDGE);
+            try { pair=new float[][]{scene(image),character(image)}; }
+            finally { image.recycle(); }
+            save(p,pair[0],pair[1],db);
+        }
+        java.util.Map<String,Float> scores=new java.util.LinkedHashMap<>();
+        matcher.find(pair[0],pair[1],0,scores,p.key);
+        return scores;
     }
     @Override public void close() throws Exception {
         try { if (visual!=null) visual.close(); } finally { if (ccip!=null) ccip.close(); }

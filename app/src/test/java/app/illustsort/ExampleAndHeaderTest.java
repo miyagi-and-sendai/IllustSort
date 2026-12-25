@@ -45,4 +45,16 @@ public class ExampleAndHeaderTest {
         for (int i=1;i<=128;i++)
             assertEquals(i,Examples.sample(List.of(),List.of(),ids,i).size());
     }
+    @Test public void firstPassReadsAFewAndKeepsWhatIsAlreadyKnown() {
+        List<Integer> ids=new ArrayList<>();
+        for (int i=0;i<128;i++) ids.add(i);
+        List<Integer> later=Examples.later(ids,6,i->false);
+        assertEquals(128-Examples.FIRST,later.size());
+        assertFalse(later.contains(5));
+        assertTrue(Examples.later(ids,6,i->true).isEmpty());
+        assertEquals(128-46,Examples.later(ids,6,i->i>=88).size());
+        assertTrue(Examples.later(ids,128,i->false).isEmpty());
+        assertTrue(Examples.later(ids.subList(0,16),0,i->false).isEmpty());
+        assertEquals(1,Examples.later(ids.subList(0,17),6,i->false).size());
+    }
 }

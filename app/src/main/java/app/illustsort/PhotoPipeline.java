@@ -75,20 +75,26 @@ final class PhotoPipeline implements AutoCloseable {
         hash.update(scratch);
         return ByteBuffer.wrap(hash.digest());
     }
-    Verdict classify(Engine model,Photo expected) throws Exception {
+    private Frame take(Photo expected) throws Exception {
         if (next==null || photos.get(index-1)!=expected) throw new IllegalStateException("분류 순서가 바뀌었어요.");
-        Frame frame;
-        try { frame=next.get(); }
+        try { return next.get(); }
         catch (ExecutionException e) {
             if (e.getCause() instanceof Error error) throw error;
             if (broken(e.getCause())) throw new Unreadable(e.getCause());
             throw new IOException("사진을 읽을 수 없어요.",e.getCause());
         } finally { schedule(); }
+    }
+    void learn(Engine model,Photo expected,String label,Store db) throws Exception {
+        Bitmap image=take(expected).image;
+        try { model.reference(expected,label,db,image); } finally { image.recycle(); }
+    }
+    Verdict classify(Engine model,Photo expected,Store db) throws Exception {
+        Frame frame=take(expected);
         try {
-            if (frame.digest==null) return model.classify(frame.image);
+            if (frame.digest==null) return model.classify(frame.image,expected,db);
             Verdict known=matches.get(frame.digest);
             if (known!=null) { hits++; return known; }
-            Verdict prediction=model.classify(frame.image);
+            Verdict prediction=model.classify(frame.image,expected,db);
             matches.put(frame.digest,prediction);
             return prediction;
         } finally { frame.image.recycle(); }

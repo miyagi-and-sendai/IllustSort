@@ -36,13 +36,13 @@ final class Store extends SQLiteOpenHelper {
     }
     Map<String,Float> scores(Photo p,AlbumRanking ranking) {
         try (Cursor c=getReadableDatabase().query("rankings",new String[]{"scores"},
-                "id=? AND stamp=? AND rev=?",new String[]{p.key,p.fingerprint(),ranking.signature},null,null,null)) {
+                "id=? AND stamp=? AND rev=?",new String[]{p.key,p.fingerprint(),AlbumRanking.FORMAT},null,null,null)) {
             return c.moveToFirst()?ranking.unpack(c.getBlob(0)):java.util.Collections.emptyMap();
         }
     }
     void saveScores(Photo p,AlbumRanking ranking,Map<String,Float> scores) {
         if (scores.isEmpty()) return;
-        ContentValues row=identity(p,ranking.signature);
+        ContentValues row=identity(p,AlbumRanking.FORMAT);
         row.put("scores",ranking.pack(scores));
         getWritableDatabase().replaceOrThrow("rankings",null,row);
     }
@@ -82,7 +82,7 @@ final class Store extends SQLiteOpenHelper {
                         new Object[]{after.fingerprint(),after.key,item.source.fingerprint()});
                 db.execSQL("UPDATE features SET stamp=? WHERE id=? AND stamp=?",
                         new Object[]{after.fingerprint(),after.key,item.source.fingerprint()});
-            }
+            } else db.delete("features","id=?",new String[]{after.key}); // Never an example.
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
     }
@@ -230,6 +230,12 @@ final class Store extends SQLiteOpenHelper {
         values.put("stamp",p.fingerprint());
         values.put("rev",rev);
         return values;
+    }
+    boolean hasFeature(Photo p) {
+        try (Cursor c=getReadableDatabase().query("features",new String[]{"1"},"id=? AND stamp=? AND rev=? AND length(embedding)="+
+                Engine.FEATURE_BYTES,new String[]{p.key,p.fingerprint(),Engine.REVISION},null,null,null)) {
+            return c.moveToFirst();
+        }
     }
     byte[] feature(Photo p) {
         try (Cursor c=getReadableDatabase().query("features",new String[]{"embedding"},

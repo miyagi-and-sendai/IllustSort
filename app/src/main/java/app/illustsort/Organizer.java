@@ -43,7 +43,7 @@ final class Organizer {
     private boolean readAfter, autoAfter, requested;
     String message="";
     boolean afterTransfer,showAcceleration;
-    private boolean existingPass,rechecking;
+    private boolean existingPass,rechecking,refining,refined;
 
     Organizer(Context context) {
         this.context=context;
@@ -57,6 +57,39 @@ final class Organizer {
     boolean rechecking() { return rechecking; }
     /** Started by the user for one run. Stopping it must not pause the schedule. */
     boolean oneTime() { return existingPass || rechecking; }
+    void attach(Listener screen) {
+        listener=screen;
+        // Reading more examples can wait. The person using the app cannot.
+        if (refining) cancelled=true;
+    }
+    void detach(Listener screen) {
+        if (listener!=screen) return;
+        listener=null;
+        if (!busy() && refinable(gallery)) SortJob.kick(context,4_000);
+    }
+    /** More examples to read, or earlier careful answers to compare again. */
+    private boolean refinable(Gallery g) {
+        if (!BuildConfig.ART || g==null || !enabled() || g.examples.isEmpty()) return false;
+        if (prefs.getBoolean("compareAgain",false) || !prefs.getBoolean("vectors",false)) return true;
+        if (g.book.waiting.isEmpty()) return false;
+        Set<String> weak=reviewed(new AlbumRanking(g.book));
+        return weak==null || !Collections.disjoint(weak,g.book.waiting.keySet());
+    }
+    /** Null when the examples changed after the last review. */
+    private Set<String> reviewed(AlbumRanking examples) {
+        return examples.signature().equals(prefs.getString("reviewed",null))?
+                prefs.getStringSet("weak",Collections.emptySet()):null;
+    }
+    private void review(AlbumRanking examples,Set<String> weak) {
+        prefs.edit().putString("reviewed",examples.signature()).putStringSet("weak",new HashSet<>(weak)).apply();
+    }
+    private void refine(Gallery current) {
+        refining=refined=true;
+        cancelled=false;
+        phase=Phase.LEARNING; step=total=0;
+        notifyUI(false);
+        worker.execute(()->runModel(current,current.recheckable(),Collections.emptyList(),false,true));
+    }
     boolean configured() { return !BuildConfig.ART || !chosen.isEmpty(); }
     boolean started() { return prefs.getBoolean("started",false); }
     boolean paused() { return prefs.getBoolean("paused",false); }
@@ -134,7 +167,8 @@ final class Organizer {
                     main.post(()->complete(cancelled?"기존 그림 정리를 멈췄어요.":"기존 그림을 모두 확인했어요.",false));
                     return;
                 }
-                runModel(batch,todo,Collections.emptyList(),move);
+                // Suggestions can follow the first examples. A move waits for all that are needed.
+                runModel(batch,todo,Collections.emptyList(),move,move);
             } catch (Exception | OutOfMemoryError e) {
                 main.post(()->failure(e,"기존 그림을 불러오지 못했어요. 사진 권한과 저장 공간을 확인해 주세요."));
             }
@@ -158,7 +192,7 @@ final class Organizer {
         // A new match must reach the next scheduled pass even if the gallery is unchanged.
         prefs.edit().remove("settled").apply();
         notifyUI(true);
-        worker.execute(()->runModel(current,todo,Collections.emptyList(),false));
+        worker.execute(()->runModel(current,todo,Collections.emptyList(),false,false));
     }
 
     void stopOneTime() {
@@ -254,6 +288,7 @@ final class Organizer {
     }
     void background(int id,Consumer<Boolean> finished) {
         jobs.put(id,finished);
+        refined=false;
         if (!busy()) read(true);
         else mediaChanged();
     }
@@ -302,8 +337,10 @@ final class Organizer {
                     boolean manualCheck=requested;
                     requested=false;
                     if (run && scan(snapshot)) return;
-                    if (settled && enabled()) prefs.edit().putString("settled",mark).apply();
+                    boolean more=refinable(snapshot);
+                    if (settled && enabled() && !more) prefs.edit().putString("settled",mark).apply();
                     if (run) prefs.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
+                    if (more && !refined && listener==null && !jobs.isEmpty()) { refine(snapshot); return; }
                     if (manualCheck) message=run?"새로 정리할 사진이 없어요.":"참고 앨범과 사진 권한을 확인해 주세요.";
                     notifyUI(true);
                     endJobs(false);
@@ -348,28 +385,44 @@ final class Organizer {
             AlbumRanking.Aggregate total=new AlbumRanking.Aggregate();
             try {
                 AlbumRanking ranking=new AlbumRanking(snapshot.book);
-                List<Photo> missing=new ArrayList<>();
+                Map<Photo,Map<String,Float>> known=new java.util.LinkedHashMap<>();
+                Set<String> changed=new HashSet<>();
                 for (Photo p:photos) {
                     if (closed.get()) return;
                     Map<String,Float> scores=store.scores(p,ranking);
-                    if (scores.isEmpty()) missing.add(p); else total.add(scores);
+                    known.put(p,scores);
+                    for (String label:ranking.labels()) if (!scores.containsKey(label)) changed.add(label);
                 }
-                if (!missing.isEmpty() && !ranking.labels.isEmpty()) try (Engine engine=new Engine(context)) {
+                if (!changed.isEmpty() && changed.size()<ranking.labels().size()) {
+                    // Most albums are unchanged. Show their order now and place the others next.
+                    AlbumRanking.Aggregate early=new AlbumRanking.Aggregate();
+                    for (Map<String,Float> scores:known.values()) early.add(scores);
+                    Map<String,Double> means=early.means();
+                    main.post(()->{ if (!closed.get() && gallery==snapshot) deliver.accept(means); });
+                }
+                if (!changed.isEmpty()) try (Engine engine=new Engine(context)) {
+                    Set<String> partial=new HashSet<>();
                     int loaded=0;
+                    // Pictures not analysed yet are left to the next pass instead of making the user wait.
                     for (Photo p:snapshot.examples.values()) {
+                        String label=snapshot.book.activeLabel(p);
                         if (closed.get()) return;
-                        try { engine.reference(p,snapshot.book.activeLabel(p),store); loaded++; }
-                        catch (IOException | SecurityException | IllegalArgumentException unavailable) { /* Skip this example. */ }
+                        if (!changed.contains(label)) continue;
+                        if (engine.reference(p,label,store)) loaded++; else partial.add(label);
                     }
-                    if (loaded>0) for (Photo p:missing) {
+                    if (loaded>0) for (Map.Entry<Photo,Map<String,Float>> e:known.entrySet()) {
                         if (closed.get()) return;
+                        if (e.getValue().keySet().containsAll(ranking.labels())) continue;
                         try {
-                            Map<String,Float> scores=engine.rank(p);
-                            total.add(scores);
-                            if (loaded==snapshot.examples.size()) store.saveScores(p,ranking,scores);
+                            Map<String,Float> scores=engine.rank(e.getKey(),store);
+                            e.getValue().putAll(scores);
+                            Map<String,Float> lasting=new HashMap<>(e.getValue());
+                            lasting.keySet().removeAll(partial);
+                            store.saveScores(e.getKey(),ranking,lasting);
                         } catch (IOException | SecurityException | IllegalArgumentException unavailable) { /* Skip this photo. */ }
                     }
                 }
+                for (Map<String,Float> scores:known.values()) total.add(scores);
             } catch (Exception | LinkageError | OutOfMemoryError e) {
                 Log.w("LocalGallery","Album suggestions unavailable: "+e.getClass().getSimpleName());
             }
@@ -436,7 +489,7 @@ final class Organizer {
         total=phase==Phase.LEARNING?current.book.missing:todo.size()+ready.size();
         step=0;
         notifyUI(true);
-        worker.execute(()->runModel(current,todo,ready,true));
+        worker.execute(()->runModel(current,todo,ready,true,false));
         return true;
     }
 
@@ -460,27 +513,76 @@ final class Organizer {
                 e.getMessage():"앨범의 쓰기 권한과 저장 공간을 확인해 주세요.";
     }
 
-    private void runModel(Gallery g,List<Photo> todo,List<Transfer.Item> ready,boolean allowMove) {
-        int examined=0, failed=0, badRefs=0, attempted=0;
+    /** Returns the albums with an example that cannot be read now. */
+    private Set<String> learn(Engine model,Map<Photo,String> examples,int before,int all) throws Exception {
+        Map<Photo,String> fresh=new java.util.LinkedHashMap<>();
+        Set<String> partial=new HashSet<>();
+        examples.forEach((p,label)->{ if (!cancelled && !model.reference(p,label,store)) fresh.put(p,label); });
+        int done=0;
+        if (!fresh.isEmpty()) try (PhotoPipeline files=new PhotoPipeline(context,new ArrayList<>(fresh.keySet()))) {
+            for (Map.Entry<Photo,String> e:fresh.entrySet()) {
+                if (cancelled) break;
+                try { files.learn(model,e.getKey(),e.getValue(),store); }
+                catch (IOException | SecurityException | IllegalArgumentException unavailable) { badRefs++; partial.add(e.getValue()); }
+                report(Phase.LEARNING,before+ ++done,all);
+            }
+        }
+        Log.i("LocalGallery","References: reused "+(examples.size()-fresh.size())+", analysed "+done+", failed "+badRefs);
+        return partial;
+    }
+    private int badRefs;
+    /** Pictures reviewed before 0.8.2 have no stored vectors, so their album list would open slowly. */
+    private void keepVectors(Gallery g,Engine model,AlbumRanking ranking,Set<String> partial) throws Exception {
+        if (prefs.getBoolean("vectors",false)) return;
+        for (Photo p:g.inputs.values()) {
+            if (cancelled) return;
+            Verdict v=g.answers.get(p.key);
+            if (v==null || v.done || v.label.equals(Rules.SKIP) || store.hasFeature(p)) continue;
+            try {
+                Map<String,Float> scores=model.rank(p,store);
+                scores.keySet().removeAll(partial);
+                store.saveScores(p,ranking,scores);
+            } catch (IOException | SecurityException | IllegalArgumentException unavailable) { /* Skip this photo. */ }
+        }
+        if (!cancelled) prefs.edit().putBoolean("vectors",true).apply();
+    }
+
+    /** With grow, albums that need more examples get them before anything is decided. */
+    private void runModel(Gallery g,List<Photo> todo,List<Transfer.Item> ready,boolean allowMove,boolean grow) {
+        int examined=0, failed=0, attempted=0;
+        badRefs=0;
         BatchSummary result=new BatchSummary();
         long begin=SystemClock.elapsedRealtime(), batch=System.currentTimeMillis();
-        int all=todo.size()+ready.size();
-        try (PhotoPipeline files=new PhotoPipeline(context,todo);
-             Engine model=todo.isEmpty()?null:new Engine(context)) {
+        int all=todo.size()+ready.size(), hits;
+        try (Engine model=todo.isEmpty() && !grow?null:new Engine(context)) {
+            Set<String> partial=new HashSet<>(), grown=new HashSet<>();
+            boolean careful=false;
             if (model!=null && !g.examples.isEmpty()) {
-                 int fresh=0, reused=0;
                  if (g.book.missing>0) report(Phase.LEARNING,0,g.book.missing);
-                 for (Photo example:g.examples.values()) {
-                     if (cancelled) break;
-                     try {
-                         if (!model.reference(example,g.book.activeLabel(example),store)) { reused++; continue; }
-                         fresh++;
-                     } catch (IOException | SecurityException | IllegalArgumentException e) { badRefs++; }
-                     if (g.book.missing>0) report(Phase.LEARNING,fresh+badRefs,g.book.missing);
+                 Map<Photo,String> first=new java.util.LinkedHashMap<>();
+                 for (Photo example:g.examples.values()) first.put(example,g.book.activeLabel(example));
+                 partial.addAll(learn(model,first,0,g.book.missing));
+                 if (BuildConfig.ART && !cancelled && badRefs==first.size()) throw new IOException("참고할 그림을 읽을 수 없어요.");
+                 if (!cancelled && !g.book.waiting.isEmpty()) {
+                     AlbumRanking now=new AlbumRanking(g.book);
+                     Set<String> weak=reviewed(now);
+                     if (weak==null) review(now,weak=model.weak());
+                     weak=new HashSet<>(weak);
+                     weak.retainAll(g.book.waiting.keySet());
+                     careful=!weak.isEmpty() && !grow;
+                     if (grow && !weak.isEmpty()) {
+                         prefs.edit().putBoolean("compareAgain",true).apply();
+                         Map<Photo,String> more=new java.util.LinkedHashMap<>();
+                         for (String label:weak) for (Photo p:g.book.waiting.get(label)) more.put(p,label);
+                         partial.addAll(learn(model,more,0,more.size()));
+                         grown=weak;
+                     }
                  }
-                 Log.i("LocalGallery","References: reused "+reused+", new "+fresh+", failed "+badRefs);
-                 if (BuildConfig.ART && !cancelled && reused+fresh==0) throw new IOException("참고할 그림을 읽을 수 없어요.");
+                 if (!cancelled && !grown.isEmpty()) review(new AlbumRanking(g.book,grown),Collections.emptySet());
+                 if (careful) prefs.edit().putBoolean("compareAgain",true).apply();
+                 model.careful(careful);
              }
+             if (refining && !prefs.getBoolean("compareAgain",false)) { todo=Collections.emptyList(); all=0; }
              if (!cancelled) report(Phase.SCANNING,0,all);
             for (Transfer.Item item:ready) {
                 if (cancelled) break;
@@ -488,36 +590,46 @@ final class Organizer {
                 if (outcome!=item.choice) result.add(outcome);
                 report(Phase.SCANNING,++attempted,all);
             }
-            AlbumRanking ranking=new AlbumRanking(g.book);
-            for (Photo photo:todo) {
-                if (cancelled) break;
-                try {
-                    Verdict v=files.classify(model,photo);
-                    store.save(photo,v,g.revision);
-                    if (badRefs==0) store.saveScores(photo,ranking,v.scores);
-                    examined++;
-                    result.add(allowMove && v.ready()?autoTransfer(new Transfer.Item(photo,v),g,batch):v);
-                } catch (IOException | SecurityException | IllegalArgumentException e) {
-                    failed++;
-                    if (e instanceof PhotoPipeline.Unreadable && photo.same(Gallery.current(context,photo))) {
-                        Verdict broken=Verdict.unreadable();
-                        store.save(photo,broken,g.revision);
-                        result.add(broken);
+            AlbumRanking ranking=new AlbumRanking(g.book,grown);
+            List<Photo> fresh=new ArrayList<>();
+            for (Photo p:todo) if (!store.hasFeature(p)) fresh.add(p);
+            Set<Photo> unread=new HashSet<>(fresh);
+            try (PhotoPipeline files=new PhotoPipeline(context,fresh)) {
+                for (Photo photo:todo) {
+                    if (cancelled) break;
+                    try {
+                        Verdict v=unread.contains(photo)?files.classify(model,photo,store):model.recall(photo,store);
+                        if (v==null) throw new IOException("사진이 바뀌었어요.");
+                        store.save(photo,v,g.revision);
+                        v.scores.keySet().removeAll(partial);
+                        store.saveScores(photo,ranking,v.scores);
+                        examined++;
+                        result.add(allowMove && v.ready()?autoTransfer(new Transfer.Item(photo,v),g,batch):v);
+                    } catch (IOException | SecurityException | IllegalArgumentException e) {
+                        failed++;
+                        if (e instanceof PhotoPipeline.Unreadable && photo.same(Gallery.current(context,photo))) {
+                            Verdict broken=Verdict.unreadable();
+                            store.save(photo,broken,g.revision);
+                            result.add(broken);
+                        }
                     }
+                    report(Phase.SCANNING,++attempted,all);
                 }
-                report(Phase.SCANNING,++attempted,all);
+                hits=files.hits();
             }
+            if (refining) keepVectors(g,model,ranking,partial);
+            if (!cancelled && !careful && (refining || rechecking)) prefs.edit().remove("compareAgain").apply();
             int moved=result.moved();
             String summary=(cancelled?"중단  ·  ":"")+examined+"장 분석"+(moved>0?"  ·  "+moved+"장 이동":"")+
                     (failed>0?"  ·  "+failed+"장 읽기 실패":"")+(badRefs>0?"  ·  예시 "+badRefs+"장 건너뜀":"");
-            Log.i("LocalGallery","Processed "+examined+", moved "+moved+", errors "+failed+", reused "+files.hits()+", ms "+(SystemClock.elapsedRealtime()-begin));
+            Log.i("LocalGallery","Processed "+examined+", moved "+moved+", errors "+failed+", reused "+hits+", ms "+(SystemClock.elapsedRealtime()-begin));
             boolean stopped=cancelled;
             main.post(()->{
-                if (!stopped && !rechecking) {
+                if (!stopped && !rechecking && !refining) {
                     if (!g.existingPass) prefs.edit().putLong("lastCheck",System.currentTimeMillis()).apply();
                     SortNotice.publish(context,prefs,result);
                 }
-                complete(summary,false);
+                complete(refining?"":summary,false);
             });
         } catch (Exception | LinkageError | OutOfMemoryError e) {
             main.post(()->failure(e,"분석을 마치지 못했어요. 다시 시도해 주세요."));
@@ -581,17 +693,18 @@ final class Organizer {
     }
 
     private void complete(String summary,boolean transfer) {
-        existingPass=rechecking=false;
+        boolean interrupted=cancelled && !refining;
+        existingPass=rechecking=refining=false;
         afterTransfer=transfer;
         message=listener!=null || transfer ? summary : "";
         phase=Phase.IDLE;
         readAfter=false;
-        boolean next=autoAfter && !cancelled;
+        boolean next=autoAfter && !interrupted;
         autoAfter=false;
         read(next);
     }
     private void failure(Throwable error,String summary) {
-        existingPass=rechecking=false;
+        existingPass=rechecking=refining=false;
         Log.e("LocalGallery","Task failed with "+error.getClass().getSimpleName());
         phase=Phase.IDLE;
         readAfter=autoAfter=requested=false;
