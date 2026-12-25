@@ -1,0 +1,5 @@
+# Build-time encoder preparation only. The Android app does not use Python.
+numpy==2.5.5
+onnx==1.24.0
+onnxruntime==1.32.0
+tokenizers==0.23.3

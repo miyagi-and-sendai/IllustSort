@@ -1,0 +1,44 @@
+# Android Studio, Gradle and local builds
+.gradle/
+.kotlin/
+.idea/
+.cxx/
+*.iml
+local.properties
+build/
+/dist/
+captures/
+*.apk
+*.aab
+*.apks
+*.idsig
+*.hprof
+*.log
+
+# Local signing material, settings and gallery data
+.local/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.password
+*.key
+*.pem
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+
+# Generated models and optional offline dependencies
+*.onnx
+*.bin
+*.aar
+/app/test-libs/
+__pycache__/
+*.pyc
+.venv/

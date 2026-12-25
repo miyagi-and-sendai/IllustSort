@@ -1,0 +1,68 @@
+plugins { id 'com.android.application' }
+// An installed app updates only under the ID it was first installed with, so a
+// personal build keeps its own ID and launcher name outside Git.
+def identity = new Properties()
+def identityFile = rootProject.file('.local/app.properties')
+if (identityFile.isFile()) identityFile.withInputStream { identity.load(it) }
+else if (rootProject.file('.local/release.p12').isFile())
+    throw new GradleException('.local/app.properties가 없어요. 이대로 빌드하면 기존 앱을 업데이트할 수 없어요. docs/development.md를 확인해 주세요.')
+android {
+    namespace 'app.illustsort'
+    compileSdk 36
+    defaultConfig {
+        applicationId identity.getProperty('applicationId', 'app.illustsort')
+        manifestPlaceholders = [launcher: identity.getProperty('launcher', 'app.illustsort.Launcher')]
+        minSdk 30
+        targetSdk 36
+        versionCode 10
+        versionName '0.8.1'
+        buildConfigField 'boolean', 'ART', 'true'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+    }
+    def personalKey = rootProject.file('.local/release.p12')
+    def passFile = rootProject.file('.local/keystore.password')
+    if (personalKey.isFile() && passFile.isFile()) {
+        signingConfigs {
+            personal {
+                storeFile personalKey
+                storePassword passFile.text.trim()
+                keyAlias 'android'
+                keyPassword passFile.text.trim()
+                storeType 'PKCS12'
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.personal
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig true }
+    androidResources { noCompress += ['onnx','bin'] }
+    packaging { jniLibs { useLegacyPackaging = true } }
+}
+// Models are not in Git. Without this check the APK builds and only fails on the phone.
+def modelDir = file('src/main/assets')
+def requiredModels = ['siglip.onnx', 'ccip.onnx', 'prompts.bin']
+def checkModels = tasks.register('checkModels') {
+    description = 'Fails when the generated model files are missing.'
+    doLast {
+        def missing = requiredModels.findAll { !new File(modelDir, it).isFile() || new File(modelDir, it).length() == 0 }
+        if (missing) throw new GradleException("모델 파일이 없어요: ${missing.join(', ')}\n" +
+                "docs/development.md의 ‘모델 다시 만들기’에 따라 tools/prepare.py를 먼저 실행해 주세요.")
+    }
+}
+// Unit tests and lint do not package assets, so they still run without the models.
+tasks.matching { it.name ==~ /merge(Debug|Release)Assets/ }.configureEach { dependsOn checkModels }
+dependencies {
+    if (file('libs/onnxruntime-android-1.22.0.aar').exists()) {
+        implementation files('libs/onnxruntime-android-1.22.0.aar')
+    } else {
+        implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+    }
+    if (file('test-libs/junit-4.13.2.jar').exists()) {
+        testImplementation fileTree(dir:'test-libs', include:'*.jar')
+    } else {
+        testImplementation 'junit:junit:4.13.2'
+    }
+}

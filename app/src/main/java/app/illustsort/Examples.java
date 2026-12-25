@@ -1,0 +1,93 @@
+package app.illustsort;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** User labels and derived feature blobs have separate lifetimes. A photo gets one vote. */
+final class Examples {
+    static final int OMIT=-1, ASSIGNED=0, PICKED=1, MAX=128;
+    static final class Mark {
+        final String stamp,label;
+        final int kind;
+        Mark(String stamp,String label,int kind) { this.stamp=stamp;this.label=label;this.kind=kind; }
+    }
+    final Map<String,Mark> marks=new LinkedHashMap<>();
+    final Map<String,String> cache=new HashMap<>();
+    final Map<String,Photo> personal=new LinkedHashMap<>(), active=new LinkedHashMap<>();
+    private final Map<String,String> activeLabels=new HashMap<>();
+    private final Map<String,List<Photo>> albums=new LinkedHashMap<>();
+    int missing;
+
+    Mark locate(Photo photo,Move move) {
+        Mark mark=marks.get(photo.key);
+        if (mark==null) return null;
+        // Older versions stored the pre-move fingerprint. Require a matching manual move.
+        if (!mark.stamp.equals(photo.fingerprint()) && !(mark.kind==ASSIGNED &&
+                move!=null && !move.automatic && move.matches(photo))) return null;
+        if (mark.kind>=0) personal.put(photo.key,photo);
+        return mark;
+    }
+    void album(Photo p) { albums.computeIfAbsent(p.album(),k->new ArrayList<>()).add(p); }
+    String label(Photo p) { return personal.containsKey(p.key)?marks.get(p.key).label:p.album(); }
+
+    String activeLabel(Photo p) { return activeLabels.getOrDefault(p.key,p.album()); }
+
+    static int limit(int labels,int budget) {
+        return Math.max(1,Math.min(MAX,budget/Math.max(1,labels)));
+    }
+    static <T> List<T> sample(List<T> pinned,List<T> manual,List<T> normal,int limit) {
+        return sample(pinned,manual,normal,limit,item->false);
+    }
+    static <T> List<T> sample(List<T> pinned,List<T> manual,List<T> normal,int limit,
+                              java.util.function.Predicate<T> cached) {
+        List<T> out=new ArrayList<>(limit);
+        for (List<T> group:List.of(pinned,manual))
+            out.addAll(group.subList(0,Math.min(group.size(),limit-out.size())));
+        int remaining=limit-out.size();
+        if (normal.size()<=remaining) { out.addAll(normal); return out; }
+        // Preserve existing representatives when a slot changes. Resampling an entire
+        // large album after each confirmation would waste nearly all of its cache.
+        int recent=Math.min(6,remaining);
+        out.addAll(normal.subList(0,recent));
+        if (out.size()==limit) return out;
+        List<T> unseen=new ArrayList<>();
+        for (int i=recent;i<normal.size();i++) {
+            T item=normal.get(i);
+            if (cached.test(item)) out.add(item); else unseen.add(item);
+            if (out.size()==limit) return out;
+        }
+        remaining=limit-out.size();
+        if (remaining==1) out.add(unseen.get(unseen.size()-1));
+        else out.addAll(Rules.sample(unseen,remaining));
+        return out;
+    }
+    private boolean cached(Photo photo) { return photo.fingerprint().equals(cache.get(photo.key)); }
+    void prepare(Set<String> labels) {
+        Map<String,List<Photo>> pins=new HashMap<>(),direct=new HashMap<>();
+        // Database order is newest confirmation first, independent of the date of capture.
+        for (Map.Entry<String,Mark> e:marks.entrySet()) {
+            Photo p=personal.get(e.getKey());
+            Mark m=e.getValue();
+            if (p!=null && labels.contains(m.label))
+                (m.kind==PICKED?pins:direct).computeIfAbsent(m.label,k->new ArrayList<>()).add(p);
+        }
+        // At most 48 MiB of 2x768 float vectors, or one fifth of a small Java heap.
+        int budget=(int)Math.min(8192L,Runtime.getRuntime().maxMemory()/(5L*Engine.FEATURE_BYTES));
+        int cap=limit(labels.size(),budget);
+        for (String label:labels) {
+            List<Photo> chosen=sample(pins.getOrDefault(label,List.of()),direct.getOrDefault(label,List.of()),
+                    albums.getOrDefault(label,List.of()),cap,this::cached);
+            for (Photo p:chosen) {
+                active.put(p.key,p);
+                activeLabels.put(p.key,label);
+                if (!cached(p)) missing++;
+            }
+        }
+        albums.clear();
+        cache.clear();
+    }
+}
