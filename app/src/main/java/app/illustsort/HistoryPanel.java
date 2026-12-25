@@ -1,6 +1,6 @@
 package app.illustsort;
 
-import android.app.Dialog;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -23,40 +23,38 @@ final class HistoryPanel {
     private final List<Move> moves;
     private final Consumer<List<Move>> restore;
     private final SimpleDateFormat fmt=new SimpleDateFormat("M월 d일  HH:mm",Locale.KOREA);
-    private Dialog panel;
     HistoryPanel(Ui ui,Thumbs thumbs,Gallery gallery,Consumer<List<Move>> restore) {
         this.ui=ui; this.thumbs=thumbs;
         this.restore=restore;
         moves=new ArrayList<>(gallery.moves.values());
     }
-    Dialog open() {
-        LinearLayout box=ui.col();
-        box.setPadding(ui.dp(18),ui.dp(18),ui.dp(18),ui.dp(12));
-        LinearLayout top=ui.row();
-        ui.fill(top,ui.line("이동 기록  "+count(moves.size()),20,INK,true));
-        ui.add(top,ui.plain("닫기",v->panel.dismiss()),WRAP,46,0,0,0);
-        ui.put(box,top,0);
-        ui.put(box,ui.text(moves.isEmpty()?"아직 옮긴 사진이 없어요.":"사진을 누르면 원래 앨범으로 돌려놓을 수 있어요. 이동 후 바뀐 파일은 건드리지 않아요.",14,SUB,false),6);
-        if (!moves.isEmpty()) {
-            ListView list=new ListView(ui.a);
-            list.setAdapter(adapter); list.setDivider(null);
-            list.setOnItemClickListener((parent,child,i,id)->{
-                Move m=moves.get(i);
-                if (m.current==null) return;
-                panel.dismiss(); restore.accept(java.util.Collections.singletonList(m));
-            });
-            ui.add(box,list,MATCH,0,0,12,1);
-            List<Move> last=new ArrayList<>();
-            for (Move m:moves) if (m.time==moves.get(0).time && m.current!=null) last.add(m);
-            if (!last.isEmpty()) {
-                ui.add(box,ui.button("최근 이동 "+count(last.size())+"장 되돌리기",false,v->{
-                    panel.dismiss(); restore.accept(last);
-                }),MATCH,50,0,8,0);
-            }
-        } else ui.gap(box,14);
-        panel=ui.panel(box);
-        if (!moves.isEmpty()) panel.getWindow().setLayout(ui.dp(Math.min(510,ui.width()-24)),ui.dp(Math.min(710,ui.height()-70)));
-        panel.show(); return panel;
+    /** Fills the page and returns its list, or null when nothing has been moved. */
+    ListView show(LinearLayout page) {
+        if (moves.isEmpty()) {
+            LinearLayout empty=ui.col(); empty.setGravity(Gravity.CENTER);
+            ui.add(empty,ui.text("아직 옮긴 사진이 없어요",18,INK,true),WRAP,WRAP,0,0,0);
+            TextView note=ui.text("자동이나 직접 옮긴 사진이 여기에 남아요.",14,SUB,false);
+            note.setGravity(Gravity.CENTER); ui.put(empty,note,9);
+            ui.fill(page,empty);
+            return null;
+        }
+        TextView help=ui.text("사진을 누르면 원래 앨범으로 돌려놓을 수 있어요. 이동 후 바뀐 파일은 건드리지 않아요.",14,SUB,false);
+        ui.pad(help,ui.margin(),4); ui.put(page,help,0);
+        ListView list=new ListView(ui.a);
+        list.setAdapter(adapter); list.setDivider(null);
+        list.setOnItemClickListener((parent,child,i,id)->{
+            Move m=moves.get(i);
+            if (m.current!=null) restore.accept(java.util.Collections.singletonList(m));
+        });
+        ui.add(page,list,MATCH,0,0,8,1);
+        List<Move> last=new ArrayList<>();
+        for (Move m:moves) if (m.time==moves.get(0).time && m.current!=null) last.add(m);
+        if (!last.isEmpty()) {
+            LinearLayout foot=ui.col(); ui.pad(foot,ui.margin(),8);
+            ui.put(foot,ui.button("최근 이동 "+count(last.size())+"장 되돌리기",false,v->restore.accept(last)),0);
+            ui.put(page,foot,0);
+        }
+        return list;
     }
     private final BaseAdapter adapter=new BaseAdapter() {
         @Override public int getCount() { return moves.size(); }
@@ -67,13 +65,13 @@ final class HistoryPanel {
         @Override public View getView(int i,View reuse,ViewGroup parent) {
             LinearLayout row=(LinearLayout)reuse;
             if (row==null) {
-                row=ui.row(); ui.pad(row,0,9);
-                ui.add(row,ui.image(12),58,58,0,0,0);
+                row=ui.row(); ui.pad(row,ui.margin(),8);
+                ui.add(row,ui.image(8),56,56,0,0,0);
                 LinearLayout lines=ui.col();
-                ui.put(lines,ui.line("",14,INK,true),0);
-                ui.put(lines,ui.line("",13,SUB,false),4);
+                ui.put(lines,ui.line("",16,INK,false),0);
+                ui.put(lines,ui.line("",14,SUB,false),4);
                 ui.put(lines,ui.line("",12,SUB,false),4);
-                ui.add(row,lines,0,WRAP,12,0,1);
+                ui.add(row,lines,0,WRAP,16,0,1);
             }
             Move m=moves.get(i);
             ImageView photo=(ImageView)row.getChildAt(0);

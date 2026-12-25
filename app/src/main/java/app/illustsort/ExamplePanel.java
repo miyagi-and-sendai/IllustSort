@@ -1,6 +1,7 @@
 package app.illustsort;
 
 import android.app.Dialog;
+import android.graphics.Color;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -38,10 +39,9 @@ final class ExamplePanel {
 
     ExamplePanel(Ui ui,Thumbs thumbs,Organizer org) {
         this.ui=ui;this.thumbs=thumbs;this.org=org;gallery=org.gallery;
-        width=Math.min(540,ui.width()-24);
+        width=Math.min(640,ui.width());
         box=ui.col();ui.pad(box,16,14);
-        dialog=ui.panel(box);
-        dialog.getWindow().setLayout(ui.dp(width),ui.dp(Math.min(740,ui.height()-76)));
+        dialog=ui.panel(box,true);
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
     }
     Dialog open() {
@@ -53,9 +53,9 @@ final class ExamplePanel {
         page++;
         box.removeAllViews();
         LinearLayout row=ui.row();
-        if (back!=null) ui.add(row,ui.plain("‹ 이전",v->back.run()),WRAP,46,0,0,0);
+        if (back!=null) ui.add(row,ui.plain("‹ 이전",v->back.run()),WRAP,48,0,0,0);
         ui.fill(row,ui.line(name,18,INK,true));
-        ui.add(row,ui.plain("닫기",v->dialog.dismiss()),WRAP,46,0,0,0);
+        ui.add(row,ui.plain("닫기",v->dialog.dismiss()),WRAP,48,0,0,0);
         ui.put(box,row,0);
     }
     private void manage() {
@@ -100,10 +100,7 @@ final class ExamplePanel {
             }
         };
         if (!target || ART) {
-            EditText find=new EditText(ui.a);
-            find.setHint("앨범 이름 또는 경로 검색"); find.setHintTextColor(SUB); find.setTextColor(INK);
-            find.setTextSize(15); find.setSingleLine(); find.setBackground(ui.bg(PAPER,12)); ui.pad(find,12,6);
-            ui.add(box,find,MATCH,44,0,8,0);
+            EditText find=ui.search(box,8);
             find.addTextChangedListener(new TextWatcher(){
                 public void beforeTextChanged(CharSequence s,int i,int n,int a) {}
                 public void onTextChanged(CharSequence s,int i,int b,int n) {}
@@ -116,7 +113,7 @@ final class ExamplePanel {
             });
         }
         ListView list=new ListView(ui.a);
-        list.setAdapter(adapter);
+        list.setAdapter(adapter); list.setDivider(null); list.setNestedScrollingEnabled(true);
         list.setOnItemClickListener((l,v,i,id)->{
             String key=shown.get(i);
             if (target) { label=key; choose(false); }
@@ -142,7 +139,7 @@ final class ExamplePanel {
         Set<Photo> chosen=new LinkedHashSet<>();
         int cols=width<370?3:4;
         GridView list=new GridView(ui.a);
-        list.setNumColumns(cols);
+        list.setNumColumns(cols); list.setNestedScrollingEnabled(true);
         list.setHorizontalSpacing(ui.dp(6));
         list.setVerticalSpacing(ui.dp(8));
         list.setAdapter(new BaseAdapter(){
@@ -161,9 +158,9 @@ final class ExamplePanel {
                 boolean picked=chosen.contains(photo);
                 String text=removing?Rules.title(gallery.book.label(photo)):photo.name;
                 thumbs.show((ImageView)cell.getChildAt(0),photo,false);
-                cell.setBackground(ui.bg(picked?ACCENT:PAPER,12));
+                cell.setBackground(ui.bg(picked?ACCENT:Color.TRANSPARENT,12));
                 TextView caption=(TextView)cell.getChildAt(1);
-                caption.setTextColor(picked?WHITE:INK);
+                caption.setTextColor(picked?ON_ACCENT:INK);
                 caption.setText(picked?"✓ 선택":text);
                 cell.setContentDescription(photo.name+(removing?" "+text:"")+(picked?" 선택 해제":" 선택"));
                 return cell;
@@ -179,14 +176,14 @@ final class ExamplePanel {
             dialog.dismiss();
             org.editExamples(new ArrayList<>(chosen),removing?"":label);
         });
-        apply.setEnabled(false);apply.setAlpha(.48f);
+        apply.setEnabled(false);
         list.setOnItemClickListener((l,v,i,id)->{
             Photo p=photos.get(i);
             if (!chosen.add(p)) chosen.remove(p);
-            apply.setEnabled(!chosen.isEmpty());apply.setAlpha(chosen.isEmpty()?.48f:1);
+            apply.setEnabled(!chosen.isEmpty());
             apply.setText(chosen.isEmpty()?verb:count(chosen.size())+"장 "+verb);
             ((BaseAdapter)list.getAdapter()).notifyDataSetChanged();
         });
-        ui.add(box,apply,MATCH,46,0,8,0);
+        ui.add(box,apply,MATCH,48,0,8,0);
     }
 }

@@ -8,12 +8,18 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.MaterialAutoCompleteTextView;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.util.ArrayList;
 import java.util.TreeSet;
@@ -75,25 +81,28 @@ final class AlbumPicker {
         for (String key:missing) source.add(new Gallery.Album(key));
     }
     private Runnable cancelRanking=()->{};
-    private android.app.AlertDialog prompt;
+    private androidx.appcompat.app.AlertDialog prompt;
     void close() {
         cancelRanking.run();
         if (prompt!=null) prompt.dismiss();
     }
     Dialog open(List<Photo> photos) {
         LinearLayout box=ui.col();
-        box.setPadding(ui.dp(18),ui.dp(20),ui.dp(18),ui.dp(12));
+        LinearLayout head=ui.col(); ui.pad(head,16,0);
         LinearLayout title=ui.row();
         String heading=excluding?"정리 제외 앨범":setup?(ART?"참고 앨범":"사진 가져오기"):"보낼 앨범";
-        TextView headingView=ui.line(heading,20,INK,true);
-        ui.fill(title,headingView);
+        TextView order=ui.line(photos.isEmpty()?"이름순":"고른 그림 "+count(photos.size())+"장  ·  이름순",14,SUB,false);
+        LinearLayout names=ui.col(); ui.put(names,ui.line(heading,22,INK,false),0);
+        if (!setup) ui.put(names,order,6);
+        ui.fill(title,names);
         all=ui.plain("전체 선택",v->{
             if (allChosen()) for (Gallery.Album a:shown) chosen.remove(a.key);
             else for (Gallery.Album a:shown) chosen.add(a.key);
             update();
         });
         if (setup) title.addView(all);
-        ui.put(box,title,0);
+        title.addView(ui.icon(R.drawable.ic_close,"닫기",v->dialog.dismiss()));
+        ui.put(head,title,0);
         if (setup) {
             String help;
             if (excluding) help=ART?"고른 앨범은 새 그림과 기존 그림 정리에서 빼요. 참고 앨범의 원본은 이미 보호돼요.":
@@ -101,14 +110,21 @@ final class AlbumPicker {
             else help=ART?"직접 나눠 둔 작품·캐릭터 앨범을 골라 주세요. 정리 제외 앨범은 표시하지 않아요.":
                     "선택을 비우면 전체 사진을 살펴봐요. 정리 제외 앨범은 건너뛰어요.";
             TextView note=ui.text(help,14,SUB,false);
-            note.setLineSpacing(ui.dp(3),1); ui.put(box,note,4);
+            note.setLineSpacing(ui.dp(3),1); ui.put(head,note,4);
         }
         // A move stays on one volume, so a new album belongs next to the pictures.
         if (!photos.isEmpty()) volume=photos.get(0).volume;
-        find=new EditText(ui.a);
-        find.setHint("앨범 이름 또는 경로 검색"); find.setHintTextColor(SUB); find.setTextColor(INK);
-        find.setTextSize(15); find.setSingleLine(); find.setBackground(ui.bg(PAPER,12)); ui.pad(find,13,8);
-        ui.add(box,find,MATCH,46,0,14,0);
+        find=ui.search(head,12);
+        ui.put(box,head,0);
+        if (ART && !excluding) {
+            LinearLayout add=ui.row(); ui.pad(add,16,8); ui.tappable(add);
+            ImageView plus=ui.art(R.drawable.ic_add); plus.setScaleType(ImageView.ScaleType.CENTER);
+            plus.setImageTintList(android.content.res.ColorStateList.valueOf(ON_HERO)); plus.setBackground(ui.bg(HERO,8));
+            ui.add(add,plus,56,56,0,0,0);
+            ui.add(add,ui.line("새 앨범",16,INK,false),0,WRAP,16,0,1);
+            add.setOnClickListener(v->create());
+            ui.put(box,add,8);
+        }
         ListView list=new ListView(ui.a);
         list.setAdapter(adapter); list.setDivider(null); list.setFastScrollEnabled(source.size()>40);
         list.setOnItemClickListener((parent,v,index,id)->{
@@ -118,24 +134,19 @@ final class AlbumPicker {
                 update();
             } else { dialog.dismiss(); destination.accept(album); }
         });
-        ui.add(box,list,MATCH,0,0,8,1);
+        list.setNestedScrollingEnabled(true);
+        ui.add(box,list,MATCH,0,0,ART && !excluding?0:8,1);
         TextView empty=ui.text("표시할 앨범이 없어요.",15,SUB,false); empty.setGravity(Gravity.CENTER);
         ui.add(box,empty,MATCH,0,0,0,1); list.setEmptyView(empty);
-        LinearLayout actions=ui.row();
-        ui.add(actions,ui.plain("닫기",v->dialog.dismiss()),WRAP,48,0,0,0);
-        if (ART && !excluding) {
-            if (setup) ui.add(actions,ui.plain("새 앨범",v->create()),WRAP,48,2,0,0);
-            else ui.add(actions,ui.button("＋ 새 앨범",true,v->create()),0,48,12,0,1);
-        }
         if (setup) {
             apply=ui.button("",true,v->{
                 dialog.dismiss();
                 if (excluding) org.exclude(chosen);
                 else { created.retainAll(chosen); org.choose(chosen,created); }
             });
-            ui.add(actions,apply,0,48,12,0,1);
+            LinearLayout actions=ui.col(); ui.pad(actions,16,8);
+            ui.put(actions,apply,0); ui.put(box,actions,0);
         }
-        ui.put(box,actions,8);
         find.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count) {}
@@ -147,21 +158,21 @@ final class AlbumPicker {
                 update();
             }
         });
-        dialog=ui.panel(box);
-        dialog.getWindow().setLayout(ui.dp(Math.min(540,ui.width()-24)),ui.dp(Math.min(740,ui.height()-74)));
+        dialog=ui.panel(box,true);
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         update();
         dialog.show();
         if (!setup && source.size()>1 && !photos.isEmpty()) {
-            headingView.setText("보낼 앨범  ·  비교 중");
+            String picked="고른 그림 "+count(photos.size())+"장  ·  ";
+            order.setText(picked+"비교 중");
             // Always leave search and selection available while scoring older files.
             cancelRanking=org.rankAlbums(photos,scores->{
                 if (!dialog.isShowing()) return;
-                if (scores.isEmpty()) { headingView.setText("보낼 앨범  ·  이름순"); return; }
-                java.util.Comparator<String> order=AlbumRanking.descending(scores);
-                source.sort((a,b)->order.compare(a.key,b.key));
-                shown.sort((a,b)->order.compare(a.key,b.key));
-                headingView.setText("보낼 앨범  ·  유사도순");
+                if (scores.isEmpty()) { order.setText(picked+"이름순"); return; }
+                java.util.Comparator<String> ranked=AlbumRanking.descending(scores);
+                source.sort((a,b)->ranked.compare(a.key,b.key));
+                shown.sort((a,b)->ranked.compare(a.key,b.key));
+                order.setText(picked+"유사도순");
                 update();
                 list.setSelection(0);
             });
@@ -170,30 +181,38 @@ final class AlbumPicker {
     }
     /** The folder itself is created by MediaStore together with its first picture. */
     private void create() {
-        LinearLayout form=ui.col(); ui.pad(form,22,8);
-        EditText name=new EditText(ui.a);
-        name.setHint("앨범 이름"); name.setSingleLine(); name.setTextSize(16);
+        LinearLayout form=ui.col(); ui.pad(form,24,8);
+        TextInputLayout nameBox=new TextInputLayout(ui.a,null,com.google.android.material.R.attr.textInputOutlinedStyle);
+        nameBox.setHint("앨범 이름");
+        TextInputEditText name=new TextInputEditText(nameBox.getContext()); name.setSingleLine();
+        nameBox.addView(name,new LinearLayout.LayoutParams(MATCH,WRAP));
         name.setText(find.getText().toString().trim()); name.setSelection(name.length());
-        ui.put(form,name,4);
-        ui.put(form,ui.text("만들 위치",13,SUB,false),12);
+        ui.put(form,nameBox,4);
         List<String> parents=Rules.newAlbumParents(volume,chosen);
-        android.widget.Spinner place=new android.widget.Spinner(ui.a);
-        place.setAdapter(new android.widget.ArrayAdapter<>(ui.a,android.R.layout.simple_spinner_dropdown_item,parents));
-        ui.add(form,place,MATCH,48,0,2,0);
+        TextInputLayout placeBox=new TextInputLayout(ui.a,null,
+                com.google.android.material.R.attr.textInputOutlinedExposedDropdownMenuStyle);
+        placeBox.setHint("만들 위치");
+        MaterialAutoCompleteTextView place=new MaterialAutoCompleteTextView(placeBox.getContext());
+        place.setInputType(android.text.InputType.TYPE_NULL);
+        place.setAdapter(new ArrayAdapter<>(ui.a,android.R.layout.simple_list_item_1,parents));
+        place.setText(parents.get(0),false);
+        placeBox.addView(place,new LinearLayout.LayoutParams(MATCH,WRAP));
+        ui.put(form,placeBox,12);
         ui.put(form,ui.text(setup?"그림을 처음 옮기거나 복사할 때 폴더가 생겨요. 예시를 추가하거나 직접 지정한 그림을 보고 분류해요.":
                 "고른 그림을 이 앨범으로 지정해요. 그다음 ‘이동’이나 ‘복사’를 누르면 폴더가 생겨요.",13,SUB,false),8);
-        prompt=new android.app.AlertDialog.Builder(ui.a).setTitle("새 앨범")
+        prompt=new MaterialAlertDialogBuilder(ui.a).setTitle("새 앨범")
                 .setView(form).setNegativeButton("취소",null).setPositiveButton("만들기",null).create();
         prompt.show();
         // Keep the typed name on the screen when it needs a correction.
-        prompt.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        prompt.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
             if (!dialog.isShowing()) { prompt.dismiss(); return; }
-            String key=Rules.newAlbum(volume,(String)place.getSelectedItem(),name.getText().toString());
-            if (key==null) { name.setError("이름을 확인해 주세요. / \\ : * ? \" < > | 와 앞뒤 마침표는 쓸 수 없어요."); return; }
-            if (org.excluded.excludes(key)) { name.setError("정리 제외 앨범에 있는 이름이에요."); return; }
+            nameBox.setError(null);
+            String key=Rules.newAlbum(volume,place.getText().toString(),name.getText().toString());
+            if (key==null) { nameBox.setError("이름을 확인해 주세요. / \\ : * ? \" < > | 와 앞뒤 마침표는 쓸 수 없어요."); return; }
+            if (org.excluded.excludes(key)) { nameBox.setError("정리 제외 앨범에 있는 이름이에요."); return; }
             String same=existing(key);
             if (same!=null && !setup && !chosen.contains(same)) {
-                name.setError("이미 있는 앨범이에요. 설정의 ‘참고 앨범 변경’에서 먼저 골라 주세요."); return;
+                nameBox.setError("이미 있는 앨범이에요. 설정의 ‘참고 앨범 변경’에서 먼저 골라 주세요."); return;
             }
             if (setup) {
                 if (same==null) {
@@ -204,7 +223,7 @@ final class AlbumPicker {
                 prompt.dismiss(); find.setText(Rules.title(key));
                 return;
             }
-            if (same==null && !org.addAlbum(key)) { name.setError("지금은 만들 수 없어요. 정리가 끝난 뒤 다시 눌러 주세요."); return; }
+            if (same==null && !org.addAlbum(key)) { nameBox.setError("지금은 만들 수 없어요. 정리가 끝난 뒤 다시 눌러 주세요."); return; }
             prompt.dismiss(); dialog.dismiss();
             destination.accept(same==null?key:same);
         });
@@ -227,7 +246,6 @@ final class AlbumPicker {
             if (excluding) apply.setText(chosen.isEmpty()?"제외 모두 해제":count(chosen.size())+"개 앨범 제외");
             else apply.setText(chosen.isEmpty()?(ART?"참고 앨범 비우기":"전체 사진 사용"):count(chosen.size())+"개 앨범 사용");
             apply.setEnabled(excluding?!org.excluded.keys.equals(chosen):!ART || !chosen.isEmpty() || !org.chosen.isEmpty());
-            apply.setAlpha(apply.isEnabled()?1f:.45f);
         }
         adapter.notifyDataSetChanged();
     }
@@ -239,16 +257,16 @@ final class AlbumPicker {
             Gallery.Album a=shown.get(i);
             LinearLayout row=(LinearLayout)reuse;
             if (row==null) {
-                row=ui.row(); ui.pad(row,3,7);
-                ui.add(row,ui.image(10),50,50,0,0,0);
+                row=ui.row(); ui.pad(row,16,8);
+                ui.add(row,ui.image(8),56,56,0,0,0);
                 LinearLayout labels=ui.col();
-                ui.put(labels,ui.line("",15,INK,true),0);
-                ui.put(labels,ui.line("",12,SUB,false),4);
-                ui.add(row,labels,0,WRAP,11,0,1);
+                ui.put(labels,ui.line("",16,INK,false),0);
+                ui.put(labels,ui.line("",14,SUB,false),4);
+                ui.add(row,labels,0,WRAP,16,0,1);
                 if (setup) {
-                    CheckBox check=new CheckBox(ui.a); check.setFocusable(false); check.setClickable(false);
+                    MaterialCheckBox check=new MaterialCheckBox(ui.a); check.setFocusable(false); check.setClickable(false);
                     check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                    ui.add(row,check,36,36,4,0,0);
+                    ui.add(row,check,48,48,4,0,0);
                 }
             }
             row.setTag(a.key);
@@ -260,9 +278,10 @@ final class AlbumPicker {
             String hint=a.key.startsWith("external_primary:")?Rules.folder(a.key):a.key;
             if (a.cover==null) hint=(a.planned?"아직 그림이 없는 새 앨범  ·  ":"현재 접근할 수 없음  ·  ")+hint;
             if (!ART && !excluding && org.excluded.excludes(a.key)) name+="  ·  정리 제외";
-            ((TextView)labels.getChildAt(0)).setText(a.cover==null?name:String.format(Locale.KOREA,"%s  ·  %,d장",name,a.count));
+            if (a.cover!=null) hint=String.format(Locale.KOREA,"%,d장  ·  %s",a.count,hint);
+            ((TextView)labels.getChildAt(0)).setText(name);
             ((TextView)labels.getChildAt(1)).setText(hint);
-            if (setup) ((CheckBox)row.getChildAt(2)).setChecked(chosen.contains(a.key));
+            if (setup) ((MaterialCheckBox)row.getChildAt(2)).setChecked(chosen.contains(a.key));
             row.setContentDescription(Rules.folder(a.key)+", "+a.count+"장"+(setup&&chosen.contains(a.key)?", 선택됨":""));
             return row;
         }

@@ -5,4 +5,5 @@
     <string name="duplicate_selected">%1$s장\u0020 ·\u0020 %2$s</string>
     <string name="duplicate_group">%1$s\u0020\u0020\u0020%2$s\u0020 ·\u0020 %3$s장</string>
     <string name="duplicate_size">%1$d×%2$d\u0020 ·\u0020 %3$s</string>
+    <string name="selected_count">%1$s장 선택</string>
 </resources>

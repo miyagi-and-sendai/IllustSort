@@ -14,8 +14,8 @@ android {
         manifestPlaceholders = [launcher: identity.getProperty('launcher', 'app.illustsort.Launcher')]
         minSdk 30
         targetSdk 36
-        versionCode 11
-        versionName '0.8.2'
+        versionCode 12
+        versionName '0.9.0'
         buildConfigField 'boolean', 'ART', 'true'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
@@ -55,6 +55,7 @@ def checkModels = tasks.register('checkModels') {
 // Unit tests and lint do not package assets, so they still run without the models.
 tasks.matching { it.name ==~ /merge(Debug|Release)Assets/ }.configureEach { dependsOn checkModels }
 dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
     if (file('libs/onnxruntime-android-1.22.0.aar').exists()) {
         implementation files('libs/onnxruntime-android-1.22.0.aar')
     } else {

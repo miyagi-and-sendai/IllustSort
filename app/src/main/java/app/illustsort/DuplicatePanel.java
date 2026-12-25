@@ -16,9 +16,9 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
@@ -46,13 +46,7 @@ final class DuplicatePanel {
     DuplicatePanel(Ui ui,Thumbs thumbs,Organizer org) {
         this.ui=ui;this.thumbs=thumbs;this.org=org;
         box=ui.col();ui.pad(box,14,12);
-        dialog=ui.panel(box);
-        android.view.WindowMetrics metrics=ui.a.getWindowManager().getCurrentWindowMetrics();
-        android.graphics.Insets insets=metrics.getWindowInsets().getInsets(
-                android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
-        int height=metrics.getBounds().height()-insets.top-insets.bottom-ui.dp(18);
-        int width=metrics.getBounds().width()-insets.left-insets.right-ui.dp(16);
-        dialog.getWindow().setLayout(Math.min(ui.dp(560),width),Math.min(ui.dp(810),height));
+        dialog=ui.panel(box,true);
     }
     Dialog open(Runnable released) {
         dialog.show();
@@ -61,7 +55,7 @@ final class DuplicatePanel {
             released.run();
         });
         header("중복 이미지 정리");
-        android.widget.ScrollView scroll=new android.widget.ScrollView(ui.a);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(ui.a);scroll.setNestedScrollingEnabled(true);
         LinearLayout guide=ui.col();
         scroll.addView(guide);
         ui.put(guide,ui.text("같은 파일은 남길 것을 골라 드려요",18,INK,true),16);
@@ -69,8 +63,8 @@ final class DuplicatePanel {
         ui.put(guide,ui.text("참고 앨범, 분류 예시, 즐겨찾기는 비교만 해요. 정리 제외 앨범과 CatSort 폴더는 검사하지 않아요.",15,SUB,false),14);
         ui.put(guide,ui.text("사진을 눌러 크게 보고 선택을 바꿀 수 있어요. 휴지통으로 보낼 때까지 원본은 그대로예요.",15,SUB,false),14);
         ui.fill(box,scroll);
-        ui.add(box,ui.button("크기·화질 차이까지 찾기",true,v->start(true)),MATCH,50,0,10,0);
-        ui.add(box,ui.plain("같은 파일만 빠르게 찾기",v->start(false)),MATCH,46,0,4,0);
+        ui.add(box,ui.button("크기·화질 차이까지 찾기",true,v->start(true)),MATCH,48,0,10,0);
+        ui.add(box,ui.plain("같은 파일만 빠르게 찾기",v->start(false)),MATCH,48,0,4,0);
         return dialog;
     }
     private void header(String text) {
@@ -78,7 +72,7 @@ final class DuplicatePanel {
         LinearLayout row=ui.row();
         title=ui.line(text,18,INK,true);
         ui.fill(row,title);
-        ui.add(row,ui.plain("닫기",v->dialog.dismiss()),WRAP,46,0,0,0);
+        ui.add(row,ui.plain("닫기",v->dialog.dismiss()),WRAP,48,0,0,0);
         ui.put(box,row,0);
         subtitle=ui.text("",13,SUB,false);
         ui.put(box,subtitle,2);
@@ -90,9 +84,9 @@ final class DuplicatePanel {
         scan=new DuplicateScan(ui.a,org);
         header("중복 찾는 중");
         subtitle.setText("갤러리 목록을 확인하고 있어요. 닫으면 멈춥니다.");
-        ProgressBar bar=new ProgressBar(ui.a,null,android.R.attr.progressBarStyleHorizontal);
+        LinearProgressIndicator bar=new LinearProgressIndicator(ui.a);
         bar.setIndeterminate(true);
-        ui.add(box,bar,MATCH,12,0,26,0);
+        ui.put(box,bar,26);
         ui.put(box,ui.text(visual?"같은 파일과 크기·화질이 다른 그림을 비교해요.":"파일 크기가 같은 그림끼리 내용을 비교해요.",14,SUB,false),16);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         worker.execute(()->{
@@ -148,7 +142,7 @@ final class DuplicatePanel {
         }
         subtitle.setText(ui.a.getString(R.string.duplicate_summary,count(id-near),count(near),skipped,
                 near>0?"\n비슷한 그림은 미리 선택하지 않아요. 사진을 눌러 확인하고 골라 주세요.":""));
-        ListView list=new ListView(ui.a);list.setDivider(null);
+        ListView list=new ListView(ui.a);list.setDivider(null);list.setNestedScrollingEnabled(true);
         list.setAdapter(adapter);
         list.setOnItemClickListener((l,v,index,key)->toggle(rows.get(index)));
         ui.add(box,list,MATCH,0,0,8,1);
@@ -164,7 +158,6 @@ final class DuplicatePanel {
         });
         ui.add(bottom,reset,WRAP,48,0,0,0);
         submit=ui.button("휴지통",true,v->validate());
-        ui.pad(submit,5,6);
         ui.add(bottom,submit,0,48,6,0,1);
         ui.put(box,bottom,8);
         update();
@@ -182,7 +175,7 @@ final class DuplicatePanel {
         }
         title.setText(ui.a.getString(R.string.duplicate_selected,count(selected),Formatter.formatShortFileSize(ui.a,bytes)));
         reset.setText(selected==0?"추천 선택":"선택 해제");
-        submit.setEnabled(selected>0 && !checking);submit.setAlpha(submit.isEnabled()?1f:.55f);
+        submit.setEnabled(selected>0 && !checking);
         submit.setText(checking?"원본 확인 중":selected>DuplicateRules.BATCH?"먼저 2,000장 휴지통":
                 count(selected)+"장 휴지통으로");
         reset.setEnabled(!checking);
@@ -232,7 +225,7 @@ final class DuplicatePanel {
             ((TextView)copy.getChildAt(2)).setText(p.path);
             TextView mark=(TextView)entry.getChildAt(2);
             mark.setText(it.locked()?it.protection:picked?"✓ 휴지통":"남김");
-            mark.setTextColor(picked?WHITE:ACCENT);
+            mark.setTextColor(picked?ON_ACCENT:ON_SOFT);
             mark.setBackground(ui.bg(picked?ACCENT:SOFT,12));
             return entry;
         }

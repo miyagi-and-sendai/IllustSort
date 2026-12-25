@@ -1,0 +1,37 @@
+<!-- Material 3 colour roles (tonal spot), generated with Material Color Utilities from the app colour #604296. -->
+<resources>
+    <color name="md_primary">#68548D</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#EBDCFF</color>
+    <color name="md_on_primary_container">#503C74</color>
+    <color name="md_secondary">#635B70</color>
+    <color name="md_on_secondary">#FFFFFF</color>
+    <color name="md_secondary_container">#EADEF7</color>
+    <color name="md_on_secondary_container">#4B4358</color>
+    <color name="md_tertiary">#7F525D</color>
+    <color name="md_on_tertiary">#FFFFFF</color>
+    <color name="md_tertiary_container">#FFD9E0</color>
+    <color name="md_on_tertiary_container">#643B46</color>
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_on_error">#FFFFFF</color>
+    <color name="md_error_container">#FFDAD6</color>
+    <color name="md_on_error_container">#93000A</color>
+    <color name="md_background">#FEF7FF</color>
+    <color name="md_on_background">#1D1B20</color>
+    <color name="md_surface">#FEF7FF</color>
+    <color name="md_on_surface">#1D1B20</color>
+    <color name="md_surface_variant">#E7E0EB</color>
+    <color name="md_on_surface_variant">#49454E</color>
+    <color name="md_surface_dim">#DED8E0</color>
+    <color name="md_surface_bright">#FEF7FF</color>
+    <color name="md_surface_container_lowest">#FFFFFF</color>
+    <color name="md_surface_container_low">#F8F1FA</color>
+    <color name="md_surface_container">#F2ECF4</color>
+    <color name="md_surface_container_high">#EDE6EE</color>
+    <color name="md_surface_container_highest">#E7E0E8</color>
+    <color name="md_outline">#7A757F</color>
+    <color name="md_outline_variant">#CBC4CF</color>
+    <color name="md_inverse_surface">#322F35</color>
+    <color name="md_inverse_on_surface">#F5EFF7</color>
+    <color name="md_inverse_primary">#D3BBFC</color>
+</resources>

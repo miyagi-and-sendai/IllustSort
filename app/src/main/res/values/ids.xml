@@ -1,0 +1,6 @@
+<resources>
+    <!-- Tabs. Numbers made up in code could clash with View.generateViewId() when a screen is restored. -->
+    <item name="tab_home" type="id"/>
+    <item name="tab_review" type="id"/>
+    <item name="tab_history" type="id"/>
+</resources>

@@ -5,37 +5,46 @@ import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
-import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.google.android.material.R.attr;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.bottomsheet.BottomSheetDragHandleView;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.color.MaterialColors;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 final class Ui {
     static final int MATCH=ViewGroup.LayoutParams.MATCH_PARENT;
     static final int WRAP=ViewGroup.LayoutParams.WRAP_CONTENT;
     static final boolean ART=BuildConfig.ART;
-    static final int PAPER=ART?0xfff8f6fb:0xfff5f7f3;
-    static final int INK=ART?0xff282234:0xff172e25;
-    static final int SUB=ART?0xff685f74:0xff53695f;
-    static final int ACCENT=ART?0xff604296:0xff146149;
-    static final int SOFT=ART?0xffece4fa:0xffdeeee5;
-    static final int LINE=ART?0xffe2dce9:0xffdce5df;
-    static final int WHITE=Color.WHITE;
-    static final int WARM=0xff995024;
+    /** Material 3 colour roles. Read again whenever the activity restarts for light or dark mode. */
+    static int PAPER,CARD,INK,SUB,ACCENT,ON_ACCENT,SOFT,ON_SOFT,HERO,ON_HERO;
     final Activity a;
-    Ui(Activity activity) { a=activity; }
+    Ui(Activity activity) {
+        a=activity;
+        PAPER=color(attr.colorSurface); CARD=color(attr.colorSurfaceContainerLow);
+        INK=color(attr.colorOnSurface); SUB=color(attr.colorOnSurfaceVariant);
+        ACCENT=color(androidx.appcompat.R.attr.colorPrimary); ON_ACCENT=color(attr.colorOnPrimary);
+        SOFT=color(attr.colorSecondaryContainer); ON_SOFT=color(attr.colorOnSecondaryContainer);
+        HERO=color(attr.colorPrimaryContainer); ON_HERO=color(attr.colorOnPrimaryContainer);
+    }
+    int color(int role) { return MaterialColors.getColor(a,role,Color.MAGENTA); }
     int dp(float n) { return Math.round(n*a.getResources().getDisplayMetrics().density); }
     int width() {return a.getResources().getConfiguration().screenWidthDp;}
     int height() {return a.getResources().getConfiguration().screenHeightDp;}
-    int margin() { return width()>620?32:20; }
+    int margin() { return width()>620?24:16; }
     int columns() { return Math.max(2,Math.min(7,(width()-2*margin()+12)/158)); }
     static String count(int n) { return String.format(java.util.Locale.KOREA,"%,d",n); }
     void pad(View v,int x,int y) { v.setPadding(dp(x),dp(y),dp(x),dp(y)); }
@@ -43,8 +52,11 @@ final class Ui {
         GradientDrawable gd=new GradientDrawable();
         gd.setColor(color); gd.setCornerRadius(dp(radius)); return gd;
     }
-    void touch(View v,int color,int r) {
-        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22000000),bg(color,r),bg(WHITE,r)));
+    /** The platform's own pressed and focused feedback for a custom row. */
+    void tappable(View v) {
+        TypedValue value=new TypedValue();
+        a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,value,true);
+        v.setBackgroundResource(value.resourceId);
     }
     LinearLayout col() {
         LinearLayout l=new LinearLayout(a); l.setOrientation(LinearLayout.VERTICAL); return l;
@@ -56,24 +68,24 @@ final class Ui {
         TextView v=new TextView(a); v.setText(s); v.setTextSize(size); v.setTextColor(color);
         v.setIncludeFontPadding(false);
         v.setLineSpacing(dp(2),1f);
-        v.setTypeface(Typeface.create(Typeface.SANS_SERIF,bold?700:400,false));
+        v.setTypeface(Typeface.create(Typeface.SANS_SERIF,bold?500:400,false));
         return v;
     }
     TextView line(String s,float size,int color,boolean bold) {
         TextView v=text(s,size,color,bold); v.setSingleLine(); v.setEllipsize(TextUtils.TruncateAt.END); return v;
     }
-    Button button(String title,boolean primary,View.OnClickListener click) {
-        Button b=new Button(a);
-        b.setAllCaps(false); b.setText(title); b.setSingleLine(); b.setEllipsize(TextUtils.TruncateAt.END);
-        b.setTextSize(14); b.setLetterSpacing(0); b.setTextColor(primary?WHITE:ACCENT);
-        b.setTypeface(Typeface.create(Typeface.SANS_SERIF,650,false));
-        b.setStateListAnimator(null); b.setElevation(0);
-        b.setMinHeight(0); b.setMinimumHeight(dp(44)); b.setMinWidth(0); b.setMinimumWidth(dp(48));
-        b.setGravity(Gravity.CENTER); pad(b,15,8); touch(b,primary?ACCENT:SOFT,15); b.setOnClickListener(click);
+    private MaterialButton button(String title,int style,View.OnClickListener click) {
+        MaterialButton b=new MaterialButton(a,null,style);
+        b.setText(title); b.setSingleLine(); b.setEllipsize(TextUtils.TruncateAt.END); b.setOnClickListener(click);
         return b;
     }
-    Button plain(String title,View.OnClickListener click) {
-        Button b=button(title,false,click); touch(b,Color.TRANSPARENT,12); pad(b,9,6); return b;
+    MaterialButton button(String title,boolean primary,View.OnClickListener click) {
+        return button(title,primary?attr.materialButtonStyle:attr.materialButtonTonalStyle,click);
+    }
+    MaterialButton plain(String title,View.OnClickListener click) { return button(title,androidx.appcompat.R.attr.borderlessButtonStyle,click); }
+    MaterialButton icon(int resource,String label,View.OnClickListener click) {
+        MaterialButton b=button("",attr.materialIconButtonStyle,click);
+        b.setIconResource(resource); b.setIconTint(ColorStateList.valueOf(SUB)); b.setContentDescription(label); return b;
     }
     ImageView art(int resource) {
         ImageView image=new ImageView(a);
@@ -83,7 +95,33 @@ final class Ui {
     }
     ImageView image(int radius) {
         ImageView v=new ImageView(a); v.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        v.setBackground(bg(SOFT,radius)); v.setClipToOutline(true); return v;
+        v.setBackground(bg(color(attr.colorSurfaceContainerHighest),radius)); v.setClipToOutline(true); return v;
+    }
+    /** A list item: icon, headline, supporting text and an arrow. */
+    LinearLayout item(int icon,String title,String detail,View.OnClickListener click) {
+        LinearLayout row=row(); row.setMinimumHeight(dp(72)); pad(row,16,8); tappable(row);
+        add(row,art(icon),24,24,0,0,0);
+        LinearLayout copy=col();
+        put(copy,line(title,16,INK,false),0); put(copy,text(detail,14,SUB,false),4);
+        add(row,copy,0,WRAP,16,0,1);
+        add(row,art(R.drawable.ic_next),24,24,16,0,0);
+        row.setOnClickListener(click);
+        return row;
+    }
+    /** Search field with the standard clear button. The caller listens to the returned text. */
+    EditText search(LinearLayout parent,int top) {
+        TextInputLayout box=new TextInputLayout(a,null,attr.textInputOutlinedStyle);
+        box.setHintEnabled(false);
+        box.setBoxCornerRadii(dp(28),dp(28),dp(28),dp(28));
+        box.setBoxStrokeWidth(0);
+        box.setBoxBackgroundColor(color(attr.colorSurfaceContainerHigh));
+        box.setStartIconDrawable(R.drawable.ic_search);
+        box.setEndIconMode(TextInputLayout.END_ICON_CLEAR_TEXT);
+        TextInputEditText field=new TextInputEditText(box.getContext());
+        field.setHint("앨범 이름 또는 경로 검색"); field.setSingleLine(); field.setTextSize(16);
+        box.addView(field,new LinearLayout.LayoutParams(MATCH,WRAP));
+        put(parent,box,top);
+        return field;
     }
     void add(LinearLayout parent,View child,int w,int h,int left,int top,float weight) {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(w>0?dp(w):w,h>0?dp(h):h,weight);
@@ -95,15 +133,22 @@ final class Ui {
         else add(parent,child,MATCH,0,0,0,1);
     }
     void gap(LinearLayout parent,int top) { add(parent,new View(a),1,top,0,0,0); }
-    Dialog panel(LinearLayout content) {
-        Dialog d=new Dialog(a);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(content);
-        Window w=d.getWindow(); w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setDimAmount(.42f);
-        content.setBackground(bg(WHITE,26));
-        content.setClipToOutline(true);
-        w.setLayout(dp(Math.min(510,width()-28)),WRAP);
+    /** A modal bottom sheet. A tall one keeps its height while its contents change. */
+    Dialog panel(LinearLayout content,boolean tall) {
+        BottomSheetDialog d=new BottomSheetDialog(a);
+        LinearLayout sheet=col();
+        content.setPadding(content.getPaddingLeft(),0,content.getPaddingRight(),content.getPaddingBottom());
+        put(sheet,new BottomSheetDragHandleView(a),0);
+        if (tall) fill(sheet,content); else put(sheet,content,0);
+        d.setContentView(sheet,new ViewGroup.LayoutParams(MATCH,tall?MATCH:WRAP));
+        BottomSheetBehavior<FrameLayout> motion=d.getBehavior();
+        if (tall) {
+            View frame=(View)sheet.getParent();
+            ViewGroup.LayoutParams size=frame.getLayoutParams(); size.height=MATCH; frame.setLayoutParams(size);
+        }
+        motion.setMaxHeight(dp(Math.max(280,height()-(height()<525?0:48))));
+        motion.setSkipCollapsed(true);
+        motion.setState(BottomSheetBehavior.STATE_EXPANDED);
         return d;
     }
 }
