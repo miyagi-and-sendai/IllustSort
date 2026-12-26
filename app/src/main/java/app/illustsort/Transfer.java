@@ -5,12 +5,16 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.storage.StorageManager;
 import android.provider.MediaStore;
+import android.util.Log;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.util.Collection;
 import java.util.Set;
 
 /** All changes go through MediaStore. Only our own uncommitted copies may be deleted. */
@@ -92,6 +96,26 @@ final class Transfer {
         if (affected!=1 || after==null || !after.key.equals(record.key) || !record.from.equals(after.path)
                 || record.size!=after.size || !record.name.equals(after.name)) throw new IOException("원래 앨범으로 돌아가지 못했어요.");
         return after;
+    }
+
+    /**
+     * MediaStore renames below the shared storage mount, which can keep the folder's old
+     * modification time cached. A file manager that compares it goes on showing the old list.
+     * Only the folder's time may change here, and a failure never affects the transfer.
+     */
+    static void refresh(Context context,Collection<String> albums) {
+        StorageManager storage=context.getSystemService(StorageManager.class);
+        for (String album:albums) try {
+            String volume=album.substring(0,album.indexOf(':'));
+            File root=storage.getStorageVolume(MediaStore.Images.Media.getContentUri(volume)).getDirectory();
+            if (root==null) continue;
+            File folder=new File(root,Rules.folder(album));
+            // Refused without all-files access or for a folder of another owner. Listing it
+            // also expires the cached time.
+            if (!folder.setLastModified(System.currentTimeMillis())) folder.list();
+        } catch (RuntimeException e) {
+            Log.w("LocalGallery","Folder not refreshed: "+e.getClass().getSimpleName());
+        }
     }
 
     private static boolean exists(ContentResolver resolver,String volume,String path) {

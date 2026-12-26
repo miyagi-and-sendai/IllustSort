@@ -499,6 +499,7 @@ final class Organizer {
             Rules.Pass pass=g.existingPass?Rules.Pass.EXISTING:Rules.Pass.NEW;
             Photo after=Transfer.apply(context,chosen,excluded,item,true,store,pass,batch);
             store.moved(item,after,g.revision);
+            Transfer.refresh(context,List.of(item.source.album(),after.album()));
             return item.choice.finished();
         } catch (Exception e) {
             String why=problem(e);
@@ -645,11 +646,15 @@ final class Organizer {
             long when=System.currentTimeMillis();
             int ok=0,failed=0;
             String error="";
+            Set<String> changed=new HashSet<>();
             for (Transfer.Item item:batch) {
                 try {
                     Photo after=Transfer.apply(context,chosen,excluded,item,move,store,Rules.Pass.MANUAL,when);
-                    if (move) store.moved(item,after,rev);
-                    else store.save(item.source,item.choice.finished(),rev);
+                    if (move) {
+                        store.moved(item,after,rev);
+                        changed.add(item.source.album());
+                    } else store.save(item.source,item.choice.finished(),rev);
+                    changed.add(item.volume+":"+item.destination);
                     ok++;
                 } catch (Exception e) {
                     failed++;
@@ -658,6 +663,7 @@ final class Organizer {
                 }
                 report(Phase.SAVING,ok+failed,batch.size());
             }
+            Transfer.refresh(context,changed);
             String summary=ok+"장 "+(move?"이동":"복사")+" 완료"+
                     (failed!=0?"  ·  "+failed+"장 건너뜀\n"+error:"");
             main.post(()->complete(summary,true));
@@ -672,14 +678,18 @@ final class Organizer {
         worker.execute(()->{
             int ok=0, failed=0;
             String why="";
+            Set<String> changed=new HashSet<>();
             for (Move m:moves) {
                 try {
                     Photo restored=Transfer.undo(context,m);
                     store.restored(m,restored,rev);
+                    changed.add(m.current.album());
+                    changed.add(restored.album());
                     ok++;
                 } catch (Exception e) { failed++; if (why.isEmpty()) why=problem(e); }
                 report(Phase.SAVING,ok+failed,moves.size());
             }
+            Transfer.refresh(context,changed);
             String summary=ok+"장 되돌림"+(failed==0?"":"  ·  "+failed+"장 건너뜀\n"+why);
             main.post(()->complete(summary,true));
         });
