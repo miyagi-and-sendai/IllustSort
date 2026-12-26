@@ -1,9 +1,12 @@
 plugins { id 'com.android.application' }
 // An installed app updates only under the ID it was first installed with, so a
 // personal build keeps its own ID and launcher name outside Git.
+// -Pshare builds the APK for other people: the default ID and a separate key.
+def share = project.hasProperty('share')
 def identity = new Properties()
 def identityFile = rootProject.file('.local/app.properties')
-if (identityFile.isFile()) identityFile.withInputStream { identity.load(it) }
+if (share) logger.lifecycle('나눠 줄 APK를 빌드해요. 개인용 앱 ID와 서명을 쓰지 않아요.')
+else if (identityFile.isFile()) identityFile.withInputStream { identity.load(it) }
 else if (rootProject.file('.local/release.p12').isFile())
     throw new GradleException('.local/app.properties가 없어요. 이대로 빌드하면 기존 앱을 업데이트할 수 없어요. docs/development.md를 확인해 주세요.')
 android {
@@ -14,24 +17,24 @@ android {
         manifestPlaceholders = [launcher: identity.getProperty('launcher', 'app.illustsort.Launcher')]
         minSdk 30
         targetSdk 36
-        versionCode 12
-        versionName '0.9.0'
+        versionCode 13
+        versionName '0.9.1'
         buildConfigField 'boolean', 'ART', 'true'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
     }
-    def personalKey = rootProject.file('.local/release.p12')
-    def passFile = rootProject.file('.local/keystore.password')
-    if (personalKey.isFile() && passFile.isFile()) {
+    def releaseKey = rootProject.file(share ? '.local/share.p12' : '.local/release.p12')
+    def passFile = rootProject.file(share ? '.local/share.password' : '.local/keystore.password')
+    if (releaseKey.isFile() && passFile.isFile()) {
         signingConfigs {
-            personal {
-                storeFile personalKey
+            local {
+                storeFile releaseKey
                 storePassword passFile.text.trim()
                 keyAlias 'android'
                 keyPassword passFile.text.trim()
                 storeType 'PKCS12'
             }
         }
-        buildTypes.release.signingConfig = signingConfigs.personal
+        buildTypes.release.signingConfig = signingConfigs.local
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -1,0 +1,60 @@
+IllustSort
+
+앱 코드는 MIT 라이선스를 따릅니다. AI 모델과 라이브러리는 아래의 각 라이선스를 따릅니다.
+
+
+1. AI 모델: CCIP
+
+- 이름: CCIP caformer-24-randaug-pruned (캐릭터 비교)
+- 만든 이: Ziyi Dong, narugo1992 (DeepGHS)
+- 출처: https://huggingface.co/deepghs/ccip
+  https://huggingface.co/deepghs/ccip_onnx
+- 라이선스: OpenRAIL
+- 바꾼 점: IllustSort가 용량을 줄이려고 큰 가중치를 8비트로 바꿨습니다.
+
+모델 페이지에는 "openrail"이라고만 적혀 있고 라이선스 전문은 없습니다. 그래서 이 앱은 표준 문서인 BigScience OpenRAIL-M(OpenRAIL-M.txt)의 조건에 맞춰 모델을 나눕니다.
+
+사용 제한: 이 앱과 모델을 쓰거나 다시 나누는 사람은 OpenRAIL-M.txt의 5조와 Attachment A를 지켜야 합니다. 법을 어기거나, 남을 해치거나 괴롭히거나, 차별하거나, 미성년자를 착취하는 데 쓸 수 없습니다. 전체 목록은 Attachment A에 있습니다. 모델을 다시 나눌 때는 이 제한과 라이선스 전문을 함께 전해야 합니다.
+
+
+2. AI 모델: SigLIP 2
+
+- 이름: SigLIP 2 Base patch16 224 (장면과 그림 종류 비교)
+- 만든 이: Google
+- 출처: https://huggingface.co/google/siglip2-base-patch16-224
+- ONNX 변환과 양자화: https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX
+- 라이선스: Apache License 2.0 (Apache-2.0.txt)
+- 바꾼 점: 양자화된 시각 모델을 그대로 넣었습니다. 문장 모델은 넣지 않고, 문장 16개의 특징값만 미리 계산해 넣었습니다.
+
+
+3. 라이브러리와 아이콘
+
+- ONNX Runtime 1.22.0, Microsoft: MIT (onnxruntime.txt, 포함된 다른 소프트웨어의 고지 포함)
+- Material Components for Android 1.14.0, Google: Apache License 2.0
+- AndroidX, Kotlin 표준 라이브러리와 그 밖의 의존 라이브러리: Apache License 2.0
+- Material Symbols 아이콘, Google: Apache License 2.0
+
+
+4. IllustSort 코드
+
+MIT License
+
+Copyright (c) 2026 miyagi-and-sendai
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

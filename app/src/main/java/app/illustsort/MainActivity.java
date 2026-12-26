@@ -24,11 +24,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -56,6 +58,10 @@ import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1178,7 +1184,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             if (!ART) options.add(org.oldPhotos()?"새 사진만 정리":"기존 사진도 정리");
             if (!org.paused()) options.add("지금 정리");
         }
-        options.add(permissions); options.add("사용 방법과 개인정보");
+        options.add(permissions); options.add("사용 방법과 개인정보"); options.add("라이선스");
         modal=new MaterialAlertDialogBuilder(this).setTitle(getString(R.string.app_name)+" 설정")
                 .setItems(options.toArray(new String[0]),(d,i)->{
                     String option=options.get(i);
@@ -1190,6 +1196,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                     if (option.equals("확인 필요 다시 분류")) { recheckDialog(); return; }
                     if (option.equals("기존 그림 정리")) { existingDialog(); return; }
                     if (option.equals("사용 방법과 개인정보")) { about(); return; }
+                    if (option.equals("라이선스")) { licenses(); return; }
                     if (org.busy()) { info("처리 중인 작업이 끝나면 변경할 수 있어요."); return; }
                     if (option.equals(select)) pick(null);
                     else if (option.equals(exclude)) pick(null,true);
@@ -1229,6 +1236,30 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                         "자동 이동에는 모든 파일에 대한 접근이 필요해요. 이 권한을 끄면 분류만 계속해요.\n\n"+
                         "‘확인 필요’와 ‘제외’에서 한 장을 길게 누른 뒤 다른 사진을 눌러 함께 지정할 수 있어요. ‘정리 제외 앨범’은 자동·수동 검사 모두에서 빼요. 기기에서 파일이 바뀌면 되돌리기를 제한합니다. 복사할 때는 시스템이 위치 정보를 생략할 수 있어요.")
                 .setPositiveButton("닫기",null).show();
+    }
+    /** The notices that must travel with the APK, including the limits on how the CCIP model may be used. */
+    private void licenses() {
+        String[] titles={"모델과 라이브러리 안내","OpenRAIL-M (CCIP)","Apache License 2.0","ONNX Runtime"};
+        String[] files={"NOTICE","OpenRAIL-M","Apache-2.0","onnxruntime"};
+        modal=new MaterialAlertDialogBuilder(this).setTitle("라이선스")
+                .setItems(titles,(d,i)->license(titles[i],files[i])).setNegativeButton("닫기",null).show();
+    }
+    private void license(String title,String file) {
+        ArrayList<String> lines=new ArrayList<>();
+        try (BufferedReader in=new BufferedReader(new InputStreamReader(
+                getAssets().open("licenses/"+file+".txt"),StandardCharsets.UTF_8))) {
+            for (String line; (line=in.readLine())!=null;) lines.add(line);
+        } catch (IOException e) { info("라이선스를 열지 못했어요."); return; }
+        // A list draws only the visible lines. The longest notice has thousands.
+        ListView list=new ListView(this); list.setDivider(null); list.setSelector(android.R.color.transparent);
+        list.setAdapter(new ArrayAdapter<String>(this,0,lines) {
+            @Override public View getView(int position,View old,ViewGroup parent) {
+                TextView line=old==null?ui.text("",14,SUB,false):(TextView)old;
+                ui.pad(line,24,2); line.setText(getItem(position)); return line;
+            }
+        });
+        modal=new MaterialAlertDialogBuilder(this).setTitle(title).setView(list)
+                .setNegativeButton("뒤로",(d,i)->licenses()).setPositiveButton("닫기",null).show();
     }
     private void info(String message) {
         // A snackbar would sit behind an open sheet or dialog.

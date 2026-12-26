@@ -1,6 +1,6 @@
 # IllustSort 개발 메모
 
-패키지 `app.illustsort` · 개인용 v0.9.0 · 최소 API 30 · 대상 API 36
+패키지 `app.illustsort` · 개인용 v0.9.1 · 최소 API 30 · 대상 API 36
 
 ## 빌드
 
@@ -15,6 +15,18 @@ SDK의 `apksigner verify --verbose`로 서명을 검증하고 `zipalign -c -P 16
 `.local/release.p12`와 `.local/keystore.password`는 이 앱 전용 개인 서명 자료입니다. **기존 설치를 업데이트하려면 두 파일을 안전하게 보관하세요.** 다른 사람에게 배포하거나 Git에 올리지 않습니다. 서명 자료 없이 다시 빌드하면 release APK는 미서명 상태입니다. 개발용 서명으로 설치할 때는 `./gradlew assembleDebug`를 사용합니다. 기존 설치의 서명과 다른 APK는 덮어쓸 수 없습니다.
 
 이미 설치한 앱의 ID가 기본값 `app.illustsort`와 다르면 `.local/app.properties`에 `applicationId`와 `launcher`를 적습니다. ID가 바뀌면 휴대폰은 다른 앱으로 보고, `launcher`가 바뀌면 홈 화면의 아이콘이 사라질 수 있습니다. 서명 자료만 있고 이 파일이 없으면 빌드를 멈춥니다.
+
+### 나눠 줄 APK
+
+다른 사람에게 줄 APK는 `-Pshare`로 빌드합니다. `.local/app.properties`를 읽지 않아 앱 ID가 기본값 `app.illustsort`가 되고, 개인용과 다른 키 `.local/share.p12`와 `.local/share.password`로 서명합니다.
+
+```sh
+./gradlew assembleRelease -Pshare
+```
+
+공개한 앱을 업데이트하려면 같은 키가 필요합니다. **두 파일을 잃어버리면 받은 사람은 앱을 지우고 다시 설치해야 하니 따로 백업하세요.** 개인용 앱과 공개용 앱은 휴대폰에 따로 설치되며, 함께 쓰면 같은 그림을 두 앱이 정리하려고 합니다.
+
+모델과 라이브러리의 고지는 `app/src/main/assets/licenses/`에 있고 APK에 함께 들어갑니다. 모델이나 라이브러리를 바꾸면 이 파일도 고치세요.
 
 ## 모델 다시 만들기
 
@@ -48,6 +60,11 @@ python -m venv .venv
 - [JobScheduler의 주기 작업](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long,long))으로 기본 6시간 간격, 30분의 실행 여유를 설정합니다. 전력 상태와 기기 정책에 따라 지연될 수 있습니다. 새 사진마다 정리하는 선택 모드에서만 백그라운드 변경 감지를 등록합니다. 기본 주기 모드는 상주 서비스나 인터넷 연결을 사용하지 않습니다.
 - 이동 전 파일의 식별자, 저장소 버전, 수정 이력, 원래 경로 및 이름 충돌을 확인합니다. 이동 예정 기록을 먼저 기록한 뒤 MediaStore에서 경로를 변경하고 결과를 대조합니다. 복사본은 SHA-256을 확인한 뒤 공개합니다. 시스템이 복사 과정에서 위치 정보를 제외할 수 있습니다.
 - [모든 파일에 대한 접근](https://developer.android.com/training/data-storage/manage-all-files?hl=ko)과 관련한 Google Play의 권한 제한에 대해 Android Lint 경고가 1건 있습니다. 개인 기기에 직접 설치하는 빌드입니다. 공개 스토어 심사를 진행하지 않았습니다.
+
+## v0.9.1 공개 설치 파일
+
+- 다른 사람이 설치할 수 있는 APK를 GitHub Releases에 올립니다. 분류와 이동 방식은 v0.9.0과 같습니다.
+- **설정 → 라이선스**에 모델과 라이브러리의 고지를 넣었습니다.
 
 ## v0.9.0 화면 개편
 
