@@ -9,7 +9,13 @@ import java.util.Map;
 final class Matcher {
     static final int N=768;
     /** Lead over the second album. An album read only in part may hide a closer match. */
-    static final float LEAD=.09f, CAREFUL=.15f;
+    static final float LEAD=.070f, CAREFUL=.130f;
+    /** Closeness an automatic answer needs, and the least for a guess. */
+    static final float NEAR=.602f, GUESS=.52f;
+    /** ArtMargin below zero is a photo or a screenshot. Between zero and this, nothing is decided alone. */
+    static final float ART=1.641f;
+    /** Scene vectors this close belong to copies of one picture. */
+    static final float TWIN=.97f;
     float lead=LEAD;
     static final class Example {
         final String key;
@@ -27,14 +33,26 @@ final class Matcher {
         albums.computeIfAbsent(album,k->new ArrayList<>()).add(e);
     }
 
-    static float artMargin(float[] scene, float[][] bank) {
-        float positive=-1, negative=-1;
-        for (int i=0;i<bank.length;i++) {
-            float score=Rules.dot(scene,bank[i]);
-            if (i < bank.length/2) positive=Math.max(positive,score);
-            else negative=Math.max(negative,score);
-        }
-        return positive-negative;
+    /** Linear classifier on the scene vector. The last weight is the bias. */
+    static float artMargin(float[] scene,float[] weights) {
+        float sum=weights[scene.length];
+        for (int i=0;i<scene.length;i++) sum+=scene[i]*weights[i];
+        return sum;
+    }
+
+    /** Both cues spread about equally over unrelated pictures with these weights. */
+    private static float pair(float character,float scene) { return .34f*character+.66f*scene; }
+    /**
+     * Whether a picture can follow the one the user just confirmed into its album. The albums here
+     * are the other ones. The confirmed picture has to be clearly closer than any of their examples.
+     */
+    boolean joins(Example confirmed,float[] scene,float[] character,float margin) {
+        float s=Rules.dot(scene,confirmed.scene), c=Rules.dot(character,confirmed.character);
+        if (margin<ART || pair(c,s)<NEAR) return false;
+        float rival=-2;
+        for (List<Example> album:albums.values()) for (Example ref:album)
+            rival=Math.max(rival,pair(Rules.dot(character,ref.character),Rules.dot(scene,ref.scene)));
+        return pair(c,s)-rival>=lead;
     }
 
     Verdict find(float[] scene,float[] character,float margin) {
@@ -53,7 +71,7 @@ final class Matcher {
             List<Example> tried=Rules.sample(entry.getValue(),Examples.FIRST);
             int found=0;
             for (Example e:tried) {
-                Verdict v=find(e.scene,e.character,1,null,e.key,.98f);
+                Verdict v=find(e.scene,e.character,ART,null,e.key,TWIN);
                 if (v.label.equals(entry.getKey())) found++;
                 else if (v.ready()) { result.add(entry.getKey()); result.add(v.label); }
             }
@@ -63,70 +81,37 @@ final class Matcher {
     }
     Verdict find(float[] scene,float[] character,float margin,Map<String,Float> scores,String excludedKey,float twin) {
         if (albums.isEmpty()) throw new IllegalStateException("참고할 그림을 읽을 수 없어요.");
-        float first=-2, runnerUp=-2, matchedCharacter=-1, matchedScene=-1;
+        float first=-2, runnerUp=-2, closest=-2, matchedCharacter=-1;
         String label="", example="";
-        float workBest=-2, workSecond=-2, evidence=-2, strongestIdentity=-2;
-        String workLabel="", workExample="";
         for (Map.Entry<String,List<Example>> entry:albums.entrySet()) {
-            float best=-2, next=-2, cc=-1, ss=-1;
+            float best=-2, next=-2, cc=-1;
             String id="";
-            float nearest=-2, supporting=-2;
-            Example sceneRef=null;
             for (Example ref:entry.getValue()) {
                 if (ref.key.equals(excludedKey)) continue;
                 float s=Rules.dot(scene,ref.scene);
                 if (s>=twin) continue;
-                float c=Rules.dot(character,ref.character);
-                strongestIdentity=Math.max(strongestIdentity,c);
-                // Work-level evidence needs two different examples. Reposts of the
-                // same picture cannot provide both votes.
-                if (s>nearest) {
-                    sceneRef=ref;
-                    nearest=s;
-                }
-                // The CCIP metric is (1 - cosine) / 2. Character identity is the main cue.
-                // A very close visual match can also identify a work without a single face.
-                float pair=Math.max(.78f*c+.22f*s, s*2.1f-1.28f);
+                float c=Rules.dot(character,ref.character), pair=pair(c,s);
                 if (pair>best) {
-                    next=best; best=pair; cc=c; ss=s; id=ref.key;
+                    next=best; best=pair; cc=c; id=ref.key;
                 } else next=Math.max(next,pair);
             }
-            if (sceneRef==null) continue;
-            if (nearest>.84f) {
-                for (Example ref:entry.getValue()) {
-                    if (ref==sceneRef || ref.key.equals(excludedKey) || Rules.dot(sceneRef.scene,ref.scene)>=.98f) continue;
-                    float s=Rules.dot(scene,ref.scene);
-                    if (s<twin) supporting=Math.max(supporting,s);
-                }
-            }
-            if (nearest>workBest) {
-                workSecond=workBest;
-                workBest=nearest;
-                workLabel=entry.getKey();
-                workExample=sceneRef.key;
-                evidence=supporting;
-            } else workSecond=Math.max(workSecond,nearest);
+            if (best==-2) continue;
             float score = next>-2 ? .92f*best+.08f*next : best;
             if (scores!=null) scores.put(entry.getKey(),score);
             if (score>first) {
-                runnerUp=first; first=score; matchedCharacter=cc; matchedScene=ss;
+                runnerUp=first; first=score; closest=best; matchedCharacter=cc;
                 label=entry.getKey(); example=id;
             } else runnerUp=Math.max(runnerUp,score);
         }
-        boolean characterMatch=matchedCharacter>=.66f;
-        boolean visualMatch=matchedScene>=.925f;
         boolean ambiguous=first-runnerUp<lead;
-        boolean strong=margin>=.005f && !ambiguous && (characterMatch || visualMatch);
-        boolean work=margin>=.012f && albums.size()>=2 && workBest>=.89f && evidence>=.85f &&
-                workBest-workSecond>=.065f && strongestIdentity<.55f;
-        if (work) return new Verdict(workLabel,workLabel,"같은 작품 앨범의 여러 그림과 닮았어요.",workExample);
+        boolean strong=margin>=ART && !ambiguous && closest>=NEAR;
         String reason;
         if (ambiguous && first-runnerUp>=LEAD) reason="예시를 더 읽은 뒤 다시 확인할게요.";
         else if (ambiguous) reason="두 앨범의 그림이 비슷해요.";
-        else if (strong) reason=characterMatch ? "캐릭터의 생김새가 비슷해요." : "그림의 구도와 색감이 비슷해요.";
+        else if (strong) reason=matchedCharacter>=.66f ? "캐릭터의 생김새가 비슷해요." : "그림의 특징이 비슷해요.";
         else reason="닮은 예시가 충분하지 않아요.";
         // Suppress even the hint if there is no evidence for it.
-        boolean weak=matchedCharacter<.35f && matchedScene<.84f;
+        boolean weak=closest<GUESS;
         return new Verdict(strong?label:Rules.CHECK,weak?"":label,reason,weak?"":example);
     }
 }

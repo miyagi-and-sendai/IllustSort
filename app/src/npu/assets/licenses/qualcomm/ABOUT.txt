@@ -1,0 +1,14 @@
+
+
+5. Qualcomm QNN 런타임 (직접 빌드한 NPU용 앱에만 들어 있음)
+
+- 이름: Qualcomm AI Engine Direct (QNN) runtime 2.42.0
+- 만든 이: Qualcomm Technologies, Inc.
+- 라이선스: AI Stack License. MIT가 아니며, Qualcomm의 이용 조건을 따릅니다.
+- 출처: https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/2.42.0/
+- 전문: 위 패키지와 이 앱의 assets/licenses/qualcomm/LICENSE.pdf
+- 다른 소프트웨어의 고지: 라이선스 목록의 ‘Qualcomm QNN 고지’
+
+이 앱은 3번의 ONNX Runtime 1.22.0 대신 ONNX Runtime QNN 1.29.0(MIT, 목록의 ‘ONNX Runtime QNN’)을 씁니다.
+
+이 앱을 다른 사람에게 나눠 주려면 먼저 Qualcomm의 조건을 직접 읽고 동의해야 합니다.

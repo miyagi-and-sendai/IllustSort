@@ -183,6 +183,10 @@ final class Gallery {
         if (complete) prefs.edit().putString("bound",mark.toString()).apply();
     }
 
+    boolean undecided(Photo p) {
+        Verdict v=answers.get(p.key);
+        return v!=null && v.recheckable() && !v.detail.equals(Verdict.UNREADABLE) && p.same(inputs.get(p.key));
+    }
     /** Undecided photos the user can ask to compare again after changing the examples. */
     List<Photo> recheckable() {
         List<Photo> out=new ArrayList<>();

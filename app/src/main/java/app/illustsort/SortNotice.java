@@ -16,7 +16,8 @@ final class SortNotice {
     static final String CHANNEL="sorted";
     static final String ACTION="app.illustsort.SHOW_RESULT";
     static final String TARGET="result_tab";
-    private static final int ID=121;
+    static final int COLOR=BuildConfig.ART?0xff60419c:0xff19634c;
+    private static final int ID=121, INTERRUPTED=123;
 
     static void channel(Context context) {
         NotificationChannel channel=new NotificationChannel(CHANNEL,"정리 결과",NotificationManager.IMPORTANCE_LOW);
@@ -60,7 +61,7 @@ final class SortNotice {
                     PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             Notification notification=new Notification.Builder(context,CHANNEL)
                     .setSmallIcon(R.drawable.ic_notice)
-                    .setColor(BuildConfig.ART?0xff60419c:0xff19634c)
+                    .setColor(COLOR)
                     .setContentTitle(BuildConfig.ART?"그림 정리를 마쳤어요":"사진 정리를 마쳤어요")
                     .setContentText(message)
                     .setStyle(new Notification.BigTextStyle().bigText(message))
@@ -73,6 +74,29 @@ final class SortNotice {
             // A channel can be disabled or permission revoked between the check and the call.
             Log.w("LocalGallery","Summary notification unavailable: "+e.getClass().getSimpleName());
         }
+    }
+    static PendingIntent openApp(Context context,int request) {
+        return PendingIntent.getActivity(context,request,new Intent(context,MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+    /** A run ended early while nobody was looking. Says whether the user has to start it again. */
+    static void interrupted(Context context,String message) {
+        if (!permitted(context)) return;
+        try {
+            channel(context);
+            context.getSystemService(NotificationManager.class).notify(INTERRUPTED,new Notification.Builder(context,CHANNEL)
+                    .setSmallIcon(R.drawable.ic_notice).setColor(COLOR)
+                    .setContentTitle("그림 정리를 멈췄어요").setContentText(message)
+                    .setStyle(new Notification.BigTextStyle().bigText(message))
+                    .setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setAutoCancel(true).setContentIntent(openApp(context,INTERRUPTED)).build());
+        } catch (RuntimeException e) {
+            Log.w("LocalGallery","Interruption notice unavailable: "+e.getClass().getSimpleName());
+        }
+    }
+    static void clearInterrupted(Context context) {
+        context.getSystemService(NotificationManager.class).cancel(INTERRUPTED);
     }
     private SortNotice() {}
 }

@@ -88,7 +88,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     private final Runnable refresh=this::onMediaChanged;
     private void onMediaChanged() {
         if (active && grant() && !permissionOpen && awaiting.isEmpty() && !modalOpen()) {
-            org.read(org.live());
+            org.read(org.live() && !org.calm());
         }
     }
     private final ContentObserver observer=new ContentObserver(main) {
@@ -110,6 +110,8 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     private Organizer org;
     private RecyclerView grid;
     private Dialog modal;
+    /** The review pass. An album list or a full-screen picture opens above it as the modal. */
+    private ReviewSheet review;
     private DuplicatePanel duplicatePanel;
     private String filter=CANDIDATES;
     private boolean active,observing,permissionOpen,everAsked,compact,dashboard;
@@ -162,7 +164,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (SortNotice.ACTION.equals(intent.getAction())) {
-            if (modalOpen()) modal.dismiss();
+            closeModals();
             handleNotice(intent);
             if (active && grant() && !org.busy()) org.read(false);
         }
@@ -170,6 +172,14 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     @Override protected void onResume() {
         super.onResume();
         askForNotices();
+    }
+    /**
+     * Settings can open in a pop-up or split window, where this screen stays visible and onStart does not run again.
+     * Without this it would keep asking for access that was just granted.
+     */
+    @Override public void onTopResumedActivityChanged(boolean top) {
+        super.onTopResumedActivityChanged(top);
+        if (top && active && grant() && !permissionOpen && org.gallery==null && !org.busy()) reconnect();
     }
     private void askForNotices() {
         if (!active || !org.started() || !grant() || permissionOpen || isFinishing()) return;
@@ -183,7 +193,34 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     }
     private void begin(boolean move,boolean existing) {
         org.activate(move,existing);
-        main.post(this::askForNotices);
+        main.post(()->{
+            askForNotices();
+            // The Android prompt comes first. Its answer opens the guide.
+            if (!permissionOpen) batteryGuide("batteryFirst");
+        });
+    }
+    /** Shown over a run that already started, so the answer never holds it up. */
+    private void batteryGuide(String occasion) {
+        if (!active || isFinishing() || modalOpen()
+                || !Battery.offer(Battery.exempt(this),org.prefs.getBoolean(occasion,false))) return;
+        org.prefs.edit().putBoolean(occasion,true).apply();
+        modal=new MaterialAlertDialogBuilder(this).setTitle("화면을 꺼도 계속 정리할까요?")
+                .setMessage("처음 분석하거나 그림이 많으면 오래 걸릴 수 있어요. 배터리 최적화를 끄면 화면을 끄거나 다른 앱을 쓰는 동안에도 이어서 할 수 있어요.\n\n"+
+                        "그동안 배터리를 더 써요. 정리가 끝나면 ‘설정 → 배터리 최적화’에서 다시 켤 수 있어요.\n\n"+
+                        "휴대폰의 절전 설정에 따라 멈출 수도 있어요. 지금까지의 결과는 저장돼요.")
+                .setNegativeButton("나중에",null)
+                .setPositiveButton("배터리 최적화 끄기",(d,i)->batterySettings()).show();
+    }
+    private void modelNotice() {
+        if (!org.prefs.getBoolean("modelNotice",false) || modalOpen()) return;
+        boolean stopped=org.prefs.getBoolean("moveStopped",false);
+        modal=new MaterialAlertDialogBuilder(this).setTitle("새 모델로 바뀌었어요")
+                .setMessage("참고 앨범의 예시와 새 그림을 새 모델로 다시 읽어요. 그림이 많으면 오래 걸릴 수 있어요. 직접 지정한 내용과 이동 기록은 그대로예요."+
+                        (stopped?"\n\n자동 이동은 꺼 두었어요. 추천 결과를 본 뒤 ‘설정 → 자동 이동 설정’에서 다시 켜 주세요.":""))
+                .setPositiveButton("확인",(d,i)->org.prefs.edit().remove("modelNotice").remove("moveStopped").apply()).show();
+    }
+    private void batterySettings() {
+        if (!Battery.open(this)) info("휴대폰 설정의 배터리 메뉴에서 바꿔 주세요.");
     }
     private void noticeSettings() {
         SortNotice.channel(this);
@@ -195,8 +232,9 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
 
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
-        if (modalOpen()) modal.dismiss();
+        if (modal!=null && modal.isShowing()) modal.dismiss();
         draw();
+        if (review!=null && review.showing()) review.show();
     }
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b); b.putString("filter",filter); b.putInt("tab",tab);
@@ -205,6 +243,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         super.onStart();
         active=true;
         org.attach(this);
+        modelNotice();
         if (!permissionOpen && awaiting.isEmpty() && undoing==null) reconnect();
     }
     @Override protected void onStop() {
@@ -215,11 +254,16 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         super.onStop();
     }
     @Override protected void onDestroy() {
-        if (modalOpen()) modal.dismiss();
+        closeModals();
         thumbs.close();
         super.onDestroy();
     }
-    private boolean modalOpen() { return modal!=null && modal.isShowing(); }
+    private AlbumPicker albumPicker;
+    private boolean modalOpen() { return modal!=null && modal.isShowing() || review!=null && review.showing(); }
+    private void closeModals() {
+        if (modal!=null && modal.isShowing()) modal.dismiss();
+        if (review!=null) review.cancel();
+    }
     private boolean allowed(String permission) {return checkSelfPermission(permission)==PackageManager.PERMISSION_GRANTED;}
     private String readPermission() {return Build.VERSION.SDK_INT>=33?Manifest.permission.READ_MEDIA_IMAGES:Manifest.permission.READ_EXTERNAL_STORAGE;}
     private boolean partial() {
@@ -253,6 +297,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                 info("알림 없이도 자동 정리는 계속돼요. 설정에서 알림을 켤 수 있어요.");
             }
             if (org.gallery!=null && active) draw();
+            if (org.started()) batteryGuide("batteryFirst");
             return;
         }
         if (request==ASK) {
@@ -263,7 +308,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     }
     private void reconnect() {
         if (!grant()) {
-            if (modalOpen()) modal.dismiss();
+            closeModals();
             picks.clear(); thumbs.clear(); draw(); return;
         }
         if (!observing && active) {
@@ -280,10 +325,13 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             info("자동 이동을 켜려면 모든 파일 접근을 허용해 주세요.");
         }
         if (org.started()) SortJob.arm(this);
-        if (!org.busy()) org.read(SortJob.due(this));
+        if (!org.busy()) org.read(SortJob.due(this) && !org.calm());
         else state(true);
     }
 
+    @Override public boolean free() {
+        return active && !modalOpen() && picks.current().isEmpty() && picks.transfers.isEmpty() && awaiting.isEmpty() && undoing==null;
+    }
     @Override public void state(boolean rebuild) {
         if (!active || isFinishing() || isDestroyed()) return;
         if (org.phase==Organizer.Phase.SCANNING || org.phase==Organizer.Phase.LEARNING
@@ -296,11 +344,13 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                 info(org.message); org.message="";
             }
             draw();
+            if (review!=null) review.refresh();
             if (org.showAcceleration && !org.busy() && !modalOpen()) {
                 org.showAcceleration=false;
                 accelerationDialog();
             }
         } else updateProgress();
+        if (albumPicker!=null) albumPicker.refreshExamples();
     }
 
     private void draw() {
@@ -332,6 +382,11 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                 ui.add(body,ui.text("갤러리를 불러오고 있어요",15,SUB,false),WRAP,WRAP,0,18,0);
             } else {
                 ui.add(body,ui.text("갤러리를 열지 못했어요",18,INK,true),WRAP,WRAP,0,0,0);
+                if (org.problem!=null) {
+                    TextView code=ui.text("오류 코드\n"+org.problem,13,SUB,false);
+                    code.setGravity(Gravity.CENTER); code.setTextIsSelectable(true);
+                    ui.add(body,code,WRAP,WRAP,0,12,0);
+                }
                 ui.add(body,ui.button("다시 불러오기",true,v->reconnect()),WRAP,50,0,18,0);
             }
             return;
@@ -372,10 +427,16 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         next.setTextSize(16); ui.add(page,next,MATCH,56,0,22,0);
         TextView foot=ui.text(ART?"인터넷 연결 없이 이 기기에서만 분석해요.":"이동 기록에서 원래 앨범으로 되돌릴 수 있어요.",13,SUB,false);
         foot.setGravity(Gravity.CENTER); ui.put(page,foot,14);
+        if (denied) {
+            TextView state=ui.text("권한 상태  ·  사진 "+yes(allowed(readPermission()))+"  ·  일부 사진 "+yes(partial())+
+                    "  ·  모든 파일 "+yes(android.os.Environment.isExternalStorageManager()),12,SUB,false);
+            state.setGravity(Gravity.CENTER); ui.put(page,state,10);
+        }
         ui.add(center,page,Math.min(430,ui.width()-40),WRAP,0,0,0);
         scroll.addView(center, new ScrollView.LayoutParams(MATCH,WRAP));
         ui.fill(body,scroll);
     }
+    private static String yes(boolean on) { return on?"허용":"없음"; }
     private void benefit(LinearLayout box,String number,String text,int margin) {
         LinearLayout item=ui.row();
         TextView num=ui.text(number,13,ON_SOFT,true); num.setGravity(Gravity.CENTER); num.setBackground(ui.bg(SOFT,13));
@@ -578,19 +639,15 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         if (actions!=null) selection();
     }
     private String phase() {
-        return switch(org.phase) {
-            case LEARNING -> "새 예시 분석 중";
-            case SCANNING -> org.rechecking()?"다시 분류하는 중":org.sortingExisting()?"기존 그림 정리 중":"새 그림 찾는 중";
-            case TESTING -> "가속 시험 중";
-            case SAVING -> "앨범에 정리하는 중";
-            default -> "갤러리 확인 중";
-        };
+        if (org.phase==Organizer.Phase.TESTING && org.test!=null) return org.test.title();
+        return RunText.title(org.phase,org.rechecking(),org.sortingExisting());
     }
     private void updateStatus(boolean busy) {
         if (busy) {
             boolean canStop=org.oneTime() || org.phase==Organizer.Phase.LEARNING || org.phase==Organizer.Phase.SCANNING;
             summaryMain.setText(phase());
-            summarySub.setText(org.total==0?"잠시만 기다려 주세요":count(org.step)+" / "+count(org.total)+"장");
+            summarySub.setText(org.phase==Organizer.Phase.TESTING && org.test!=null?
+                    org.test.detail(android.os.SystemClock.elapsedRealtime()):RunText.amount(org.step,org.total));
             primary.setText(org.oneTime()?"멈추기":canStop?"일시 정지":"처리 중");
             primary.setEnabled(canStop); runNow.setVisibility(View.GONE);
         } else {
@@ -598,8 +655,10 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             String headline=org.paused()?"자동 정리 일시 정지":org.moving()?"자동 이동 켜짐":"자동 분류 켜짐";
             if (ART && org.gallery.examples.isEmpty()) headline="참고 앨범 확인";
             summaryMain.setText(headline);
+            String examples=org.examplesText();
             summarySub.setText((org.moving()?"이동 "+count(org.gallery.moves.size())+"장":"추천 "+count(n(CANDIDATES))+"장")+
-                    "  ·  검토 "+count(n(Rules.CHECK))+"장"+(left>0?"  ·  대기 "+count(left)+"장":""));
+                    "  ·  검토 "+count(n(Rules.CHECK))+"장"+(left>0?"  ·  대기 "+count(left)+"장":"")+
+                    (examples.isEmpty()?"":"\n"+examples));
             primary.setText(org.paused()?"다시 시작":org.moving()?"일시 정지":"이동 설정");
             primary.setEnabled(true); runNow.setVisibility(org.paused()?View.GONE:View.VISIBLE);
         }
@@ -788,7 +847,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             cell.card.setOnLongClickListener(view->{ toggle(p); return true; });
             boolean guess=!v.manual && v.label.isEmpty() && !v.hint.isEmpty();
             cell.title.setText(guess?Rules.title(v.hint)+" 추정":Rules.title(v.label));
-            cell.reason.setText(v.manual?(v.label.isEmpty()?v.detail:"직접 지정"):ART && v.ready()?"비교한 예시 보기":v.detail);
+            cell.reason.setText(v.manual?(v.label.isEmpty()?v.detail:v.together()?"비슷해서 함께 지정":"직접 지정"):ART && v.ready()?"비교한 예시 보기":v.detail);
         }
     }
 
@@ -810,86 +869,51 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             return;
         }
         AlbumPicker picker=new AlbumPicker(ui,thumbs,org,onChoice,excluding);
+        albumPicker=picker;
         modal=picker.open(photos);
         modal.setOnDismissListener(d->{
             picker.close();
+            if (albumPicker==picker) albumPicker=null;
             if (active && !org.busy() && onChoice==null && !org.configured()) draw();
         });
     }
 
     private void detail(Photo p) {
-        if (org.busy() || org.gallery==null) return;
-        Verdict verdict=org.gallery.answers.get(p.key);
-        if (verdict==null) return;
-        LinearLayout box=ui.col();
-        box.setPadding(ui.dp(16),0,ui.dp(16),ui.dp(16));
-        String target=verdict.ready()?Rules.title(verdict.label):verdict.hint.isEmpty()?
-                Rules.title(verdict.label):Rules.title(verdict.hint)+" 추정";
-        LinearLayout title=ui.row(); ui.fill(title,ui.line(target,20,INK,true));
-        ui.add(title,ui.icon(R.drawable.ic_close,"닫기",v->modal.dismiss()),48,48,4,0,0);
-        ui.put(box,title,0);
-        TextView reason=ui.text(verdict.manual&&verdict.ready()?"직접 지정한 분류예요.":verdict.detail,14,SUB,false);
-        ui.put(box,reason,3);
-        Photo ref=org.gallery.examples.get(verdict.example);
-        LinearLayout pictures=ui.row();
-        int h=Math.max(116,Math.min((int)(ui.height()*.34f),ref==null?330:225));
-        ui.add(pictures,preview(p,ref==null?p.name:"분류할 그림",h),0,WRAP,0,0,1);
-        if (ref!=null)
-            ui.add(pictures,preview(ref,Rules.title(org.gallery.book.activeLabel(ref))+" 예시",h),0,WRAP,10,0,1);
-        ui.put(box,pictures,15);
-        ui.put(box,ui.line(p.path+(ref==null?"":p.name),12,SUB,false),6);
-        if (verdict.ready()) {
-            String targetPath=Rules.destination(ART,verdict.label);
-            ui.put(box,ui.line("보낼 곳   "+targetPath,13,ACCENT,true),10);
-        }
-        Button classify=ui.button(verdict.ready()?"앨범 변경":"앨범 직접 지정",false,v->{
-            modal.dismiss();
-            if (ART) pick(label->assign(p,label),false,java.util.Collections.singletonList(p));
-            else {
-                modal=new MaterialAlertDialogBuilder(this).setTitle("누구의 사진인가요?")
-                        .setItems(Rules.CATS,(d,i)->assign(p,Rules.CATS[i]))
+        if (org.busy() || org.gallery==null || org.gallery.answers.get(p.key)==null) return;
+        if (review!=null) review.cancel();
+        review=new ReviewSheet(ui,thumbs,org,picks,visible,p,new ReviewSheet.Host() {
+            @Override public void chooseAlbum(Photo photo,java.util.function.Consumer<String> chosen) {
+                if (ART) { pick(chosen,false,java.util.Collections.singletonList(photo)); return; }
+                modal=new MaterialAlertDialogBuilder(MainActivity.this).setTitle("누구의 사진인가요?")
+                        .setItems(Rules.CATS,(d,i)->chosen.accept(Rules.CATS[i]))
                         .setNegativeButton("닫기",null).show();
             }
+            @Override public void view(Photo photo) { viewer(photo); }
+            @Override public void info(String message) { MainActivity.this.info(message); }
+            @Override public void offer(String message,Runnable undo) { MainActivity.this.info(message,undo); }
+            @Override public boolean idle() { return active && !modalOpen() && !picks.grouping(); }
+            @Override public void closed(boolean assigned) {
+                // Assigned from one album's list, so the pictures are in the shared list now.
+                if (assigned && !ReviewSelection.reviewTab(filter) && !filter.equals(CANDIDATES)) {
+                    filter=CANDIDATES; previousPosition=0; grid=null;
+                }
+                changed();
+            }
+            @Override public void changed() { if (active && !isFinishing() && !isDestroyed()) draw(); }
         });
-        LinearLayout line=ui.row();
-        ui.add(line,classify,0,48,0,0,1);
-        if (!verdict.label.equals(Rules.SKIP)) {
-            Button ignore=ui.plain(ART?"제외":"우리 집 아님",v->{modal.dismiss(); assign(p,Rules.SKIP);});
-            ui.add(line,ignore,WRAP,48,5,0,0);
-        }
-        ui.put(box,line,15);
-        if (verdict.ready()) {
-            Button accept=ui.button(selected.contains(p.key)?"선택 해제":"이 사진 선택",true,v->{modal.dismiss();toggle(p);});
-            ui.add(box,accept,MATCH,50,0,9,0);
-        } else if (!verdict.hint.isEmpty() && !verdict.label.equals(Rules.SKIP)) {
-            Button accept=ui.button(Rules.title(verdict.hint)+" 앨범으로 지정",true,v->{modal.dismiss();assign(p,verdict.hint);});
-            ui.add(box,accept,MATCH,50,0,9,0);
-        }
-        LinearLayout content=ui.col();
-        ScrollView scroll=new ScrollView(this); scroll.setNestedScrollingEnabled(true); scroll.addView(box); ui.put(content,scroll,0);
-        modal=ui.panel(content,false); modal.show();
+        review.show();
     }
-    private LinearLayout preview(Photo p,String label,int height) {
-        LinearLayout layout=ui.col();
-        ImageView photo=ui.image(15);
-        photo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        photo.setBackground(ui.bg(PAPER,15)); thumbs.show(photo,p,true);
-        photo.setOnClickListener(v->{
-            Dialog viewer=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
-            FrameLayout overlay=new FrameLayout(this);
-            ImageView full=ui.image(0); full.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            full.setBackgroundColor(Color.BLACK); full.setOnClickListener(x->viewer.dismiss());
-            thumbs.show(full,p,true); overlay.addView(full,new FrameLayout.LayoutParams(MATCH,MATCH));
-            Button back=ui.button("닫기",false,x->viewer.dismiss());
-            FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(WRAP,ui.dp(46),Gravity.TOP|Gravity.END);
-            lp.setMargins(0,ui.dp(38),ui.dp(16),0); overlay.addView(back,lp);
-            viewer.setContentView(overlay); viewer.show();
-        });
-        ui.add(layout,photo,MATCH,height,0,0,0);
-        ui.put(layout,ui.line(label,13,INK,true),8); return layout;
-    }
-    private void assign(Photo photo,String label) {
-        assign(java.util.Collections.singletonList(photo),label);
+    private void viewer(Photo p) {
+        Dialog viewer=new Dialog(this,android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        FrameLayout overlay=new FrameLayout(this);
+        ImageView full=ui.image(0); full.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        full.setBackgroundColor(Color.BLACK); full.setOnClickListener(x->viewer.dismiss());
+        thumbs.show(full,p,true); overlay.addView(full,new FrameLayout.LayoutParams(MATCH,MATCH));
+        Button back=ui.button("닫기",false,x->viewer.dismiss());
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(WRAP,ui.dp(46),Gravity.TOP|Gravity.END);
+        lp.setMargins(0,ui.dp(38),ui.dp(16),0); overlay.addView(back,lp);
+        viewer.setContentView(overlay); viewer.show();
+        modal=viewer;
     }
     private List<Photo> selectedGroup() {
         ArrayList<Photo> group=new ArrayList<>();
@@ -904,7 +928,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     }
     private void assign(List<Photo> photos,String label) {
         if (org.busy()) { info("정리가 끝나면 다시 선택해 주세요."); return; }
-        if (!org.change(photos,label)) { info("사진이나 앨범이 바뀌었어요. 다시 확인해 주세요."); return; }
+        if (org.change(photos,label)==null) { info("사진이나 앨범이 바뀌었어요. 다시 확인해 주세요."); return; }
         boolean review=ReviewSelection.reviewTab(filter);
         for (Photo p:photos) picks.assigned(p.key,label);
         // Keep the same review grid, including the last item. Moves remain explicit.
@@ -1102,6 +1126,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         filter=move?Rules.CHECK:CANDIDATES;
         previousPosition=0; grid=null;
         org.sortExisting(move);
+        main.post(()->batteryGuide("batteryExisting"));
     }
 
     private void recheckDialog() {
@@ -1143,10 +1168,11 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     }
 
     private void accelerationDialog() {
+        if (org.phase==Organizer.Phase.TESTING) { info(phase()+"  ·  진행 상황은 첫 화면에서 볼 수 있어요."); return; }
         if (org.busy()) { info("정리가 끝난 뒤 가속을 시험할 수 있어요."); return; }
         String report=Acceleration.report(this);
-        String note="사진을 사용하지 않고 모델 두 개를 시험해요. CPU와 계산 결과가 비슷하고 5% 이상 빠른 모델에만 가속을 적용해요."+
-                "\n\nNNAPI로 NPU·GPU 가속을 요청해요. 실제로 어느 칩을 썼는지는 구분할 수 없어요. 오류가 나면 CPU로 돌아와요.";
+        String note="사진을 사용하지 않고 모델 두 개를 시험해요. CPU와 계산 결과가 비슷하고 5% 이상 빠른 모델만 NPU로 계산해요."+
+                "\n\n스냅드래곤 휴대폰에서만 쓸 수 있어요. 처음 시험은 1분쯤 걸리고, 휴대폰에 따라 더 걸릴 수 있어요. 한 번 하면 모델이나 NPU 드라이버, 휴대폰 시스템이 바뀔 때만 다시 하면 돼요. 오류가 나면 CPU로 돌아와요.";
         MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(this)
                 .setTitle("NPU 가속  ·  "+Acceleration.status(this))
                 .setMessage(report.isEmpty()?note:report+"\n\n"+note)
@@ -1166,6 +1192,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         String permissions=partial()?"접근할 사진 다시 선택":"사진 접근 권한";
         String frequency="정리 주기  ·  "+Cadence.label(org.frequency());
         String notices=SortNotice.permitted(this)?"정리 알림  ·  켜짐":"정리 알림  ·  꺼짐";
+        String battery="배터리 최적화  ·  "+(Battery.exempt(this)?"꺼짐":"켜짐");
         ArrayList<String> options=new ArrayList<>();
         options.add(select);
         String exclude=exclusionTitle();
@@ -1174,7 +1201,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         if (org.started() && org.gallery!=null) options.add("분류 예시 관리");
         options.add(frequency);
         String acceleration="NPU 가속  ·  "+Acceleration.status(this);
-        if (org.started()) options.add(acceleration);
+        if (BuildConfig.NPU && org.started()) options.add(acceleration);
         if (org.started()) {
             options.add("기존 그림 정리");
             options.add("확인 필요 다시 분류");
@@ -1184,12 +1211,24 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
             if (!ART) options.add(org.oldPhotos()?"새 사진만 정리":"기존 사진도 정리");
             if (!org.paused()) options.add("지금 정리");
         }
+        if (org.started()) options.add(battery);
+        // A run in progress has no average yet, but its stages can be looked at.
+        String stages=Stages.empty()?org.prefs.getString("stages",""):Stages.text();
+        String speed=stages.isEmpty()?org.prefs.getString("speed",""):"단계별 처리 시간";
+        if (!speed.isEmpty()) options.add(speed);
         options.add(permissions); options.add("사용 방법과 개인정보"); options.add("라이선스");
         modal=new MaterialAlertDialogBuilder(this).setTitle(getString(R.string.app_name)+" 설정")
                 .setItems(options.toArray(new String[0]),(d,i)->{
                     String option=options.get(i);
                     if (option.equals("자동 정리 일시 정지")) { org.pause(); return; }
                     if (option.equals(permissions)) { if (partial()) ask(); else settings(); return; }
+                    if (option.equals(battery)) { batterySettings(); return; }
+                    if (option.equals(speed)) {
+                        modal=new MaterialAlertDialogBuilder(this).setTitle(speed)
+                                .setMessage(stages.isEmpty()?"마지막 정리에서 "+speed:Npu.chip()+(BuildConfig.NPU?" · NPU "+Acceleration.status(this):"")+"\n"+stages)
+                                .setNegativeButton("닫기",null).show();
+                        return;
+                    }
                     if (option.equals(notices)) { noticeSettings(); return; }
                     if (option.equals(acceleration)) { accelerationDialog(); return; }
                     if (option.equals(frequency)) { scheduleSettings(); return; }
@@ -1228,7 +1267,7 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
                 }).setNegativeButton("닫기",null).show();
     }
     private void about() {
-        String note=ART?"작품·캐릭터별로 나눠둔 앨범마다 최근 그림과 이전 그림을 최대 128장씩 참고해요. 자동 정리는 연결 후 추가된 그림만 살펴봐요. ‘기존 그림 정리’를 누르면 연결 전의 미분류 이미지도 한 번에 검사해요. 참고 앨범의 원본은 그대로 둬요.\n\nCCIP · SigLIP 2":
+        String note=ART?"작품·캐릭터별로 나눠둔 앨범마다 최근 그림과 이전 그림을 최대 128장씩 참고해요. 자동 정리는 연결 후 추가된 그림만 살펴봐요. ‘기존 그림 정리’를 누르면 연결 전의 미분류 이미지도 한 번에 검사해요. 참고 앨범의 원본은 그대로 둬요.\n\nCCIP · WD ViT Tagger v3":
                 "선택하신 위치에서 첫째, 둘째, 셋째와 함께 찍힌 사진을 구분해요. Pictures/CatSort 아래 이름별로 정리해요. ‘기존 사진도 정리’를 켜면 연결 전 사진도 포함해요.\n\nYOLOX Nano · DINOv2 Small";
         modal=new MaterialAlertDialogBuilder(this).setTitle("이 기기에서만 분석해요")
                 .setMessage(note+" · ONNX Runtime\n\n사진과 분석 기록을 외부로 보내지 않아요. 기기에 없는 클라우드 사진은 볼 수 없어요.\n\n"+
@@ -1239,16 +1278,20 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
     }
     /** The notices that must travel with the APK, including the limits on how the CCIP model may be used. */
     private void licenses() {
-        String[] titles={"모델과 라이브러리 안내","OpenRAIL-M (CCIP)","Apache License 2.0","ONNX Runtime"};
-        String[] files={"NOTICE","OpenRAIL-M","Apache-2.0","onnxruntime"};
+        ArrayList<String> titles=new ArrayList<>(List.of("모델과 라이브러리 안내","OpenRAIL-M (CCIP)","Apache License 2.0","ONNX Runtime"));
+        ArrayList<String> files=new ArrayList<>(List.of("NOTICE","OpenRAIL-M","Apache-2.0","onnxruntime"));
+        if (BuildConfig.NPU) {
+            titles.addAll(List.of("ONNX Runtime QNN","Qualcomm QNN 고지"));
+            files.addAll(List.of("onnxruntime-qnn","qualcomm/NOTICE"));
+        }
         modal=new MaterialAlertDialogBuilder(this).setTitle("라이선스")
-                .setItems(titles,(d,i)->license(titles[i],files[i])).setNegativeButton("닫기",null).show();
+                .setItems(titles.toArray(new String[0]),(d,i)->license(titles.get(i),files.get(i))).setNegativeButton("닫기",null).show();
     }
     private void license(String title,String file) {
         ArrayList<String> lines=new ArrayList<>();
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(
-                getAssets().open("licenses/"+file+".txt"),StandardCharsets.UTF_8))) {
-            for (String line; (line=in.readLine())!=null;) lines.add(line);
+        try {
+            read(file,lines);
+            if (BuildConfig.NPU && file.equals("NOTICE")) read("qualcomm/ABOUT",lines);
         } catch (IOException e) { info("라이선스를 열지 못했어요."); return; }
         // A list draws only the visible lines. The longest notice has thousands.
         ListView list=new ListView(this); list.setDivider(null); list.setSelector(android.R.color.transparent);
@@ -1261,13 +1304,23 @@ public final class MainActivity extends AppCompatActivity implements Organizer.L
         modal=new MaterialAlertDialogBuilder(this).setTitle(title).setView(list)
                 .setNegativeButton("뒤로",(d,i)->licenses()).setPositiveButton("닫기",null).show();
     }
-    private void info(String message) {
+    private void read(String file,List<String> lines) throws IOException {
+        try (BufferedReader in=new BufferedReader(new InputStreamReader(
+                getAssets().open("licenses/"+file+".txt"),StandardCharsets.UTF_8))) {
+            for (String line; (line=in.readLine())!=null;) lines.add(line);
+        }
+    }
+    private void info(String message) { info(message,null); }
+    private void info(String message,Runnable undo) {
         // A snackbar would sit behind an open sheet or dialog.
         root.post(()->{
             if (isFinishing() || isDestroyed()) return;
+            if (review!=null && review.showing() && (modal==null || !modal.isShowing())) { review.say(message,"되돌리기",undo); return; }
             if (modalOpen()) { Toast.makeText(this,message,Toast.LENGTH_LONG).show(); return; }
             Snackbar bar=Snackbar.make(root,message,Snackbar.LENGTH_LONG).setTextMaxLines(5);
-            if (nav.getVisibility()==View.VISIBLE) bar.setAnchorView(actions!=null && actions.getVisibility()==View.VISIBLE?actions:nav);
+            if (actions!=null && actions.getVisibility()==View.VISIBLE) bar.setAnchorView(actions);
+            else if (nav.getVisibility()==View.VISIBLE) bar.setAnchorView(nav);
+            if (undo!=null) bar.setAction("되돌리기",v->undo.run()).setDuration(8000);
             bar.show();
         });
     }

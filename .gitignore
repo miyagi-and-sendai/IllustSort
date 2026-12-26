@@ -37,6 +37,7 @@ signing.properties
 # Generated models and optional offline dependencies
 *.onnx
 *.bin
+!/app/src/main/assets/art.bin
 *.aar
 /app/test-libs/
 __pycache__/

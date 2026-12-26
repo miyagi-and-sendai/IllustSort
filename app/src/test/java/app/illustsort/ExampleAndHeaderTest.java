@@ -73,4 +73,29 @@ public class ExampleAndHeaderTest {
             assertEquals(Math.min(size,Examples.MAX)-used,book.waiting.getOrDefault("v:Pictures/A/",List.of()).size());
         }
     }
+    @Test public void anAlbumShowsTheExamplesInUseAndTheRealTarget() {
+        String label="v:Pictures/A/";
+        for (int size:new int[]{3,16,40,200}) for (int ready:new int[]{0,10,16,30}) {
+            Examples book=new Examples();
+            for (int i=0;i<size;i++) {
+                Photo p=photo(1000-i);
+                book.album(p);
+                if (i<ready) book.cache.put(p.key,p.fingerprint());
+            }
+            // Assigned by hand from another folder, and read. It counts for this album.
+            Photo own=photo(5000);
+            book.marks.put(own.key,new Examples.Mark(own.fingerprint(),label,Examples.ASSIGNED));
+            book.personal.put(own.key,own); book.cache.put(own.key,own.fingerprint());
+            book.prepare(java.util.Set.of(label));
+            String at=size+" pictures, "+ready+" ready";
+            int now=Math.min(size,ready)+1;
+            assertEquals(at,now,book.progress(label,null)[0]);
+            assertEquals(at,book.active.size(),book.progress(label,java.util.Set.of())[1]);
+            assertEquals(at,Math.min(size+1,Examples.MAX),book.progress(label,java.util.Set.of(label))[1]);
+        }
+        assertArrayEquals(new int[]{0,0},new Examples().progress(label,java.util.Set.of(label)));
+        assertEquals("예시 16장",Refill.count(16,16,true));
+        assertEquals("예시 48/128장  ·  읽는 중",Refill.count(48,128,true));
+        assertEquals("예시 16/128장",Refill.count(16,128,false));
+    }
 }

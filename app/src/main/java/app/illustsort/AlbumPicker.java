@@ -40,6 +40,7 @@ final class AlbumPicker {
     private Button apply;
     private Button all;
     private EditText find;
+    private ListView list;
     private String volume=android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY;
     private final Set<String> created=new java.util.HashSet<>();
     private final boolean setup,excluding;
@@ -125,7 +126,7 @@ final class AlbumPicker {
             add.setOnClickListener(v->create());
             ui.put(box,add,8);
         }
-        ListView list=new ListView(ui.a);
+        list=new ListView(ui.a);
         list.setAdapter(adapter); list.setDivider(null); list.setFastScrollEnabled(source.size()>40);
         list.setOnItemClickListener((parent,v,index,id)->{
             String album=(String)v.getTag();
@@ -249,6 +250,20 @@ final class AlbumPicker {
         }
         adapter.notifyDataSetChanged();
     }
+    /** Only the visible rows change, so the list stays where it is. */
+    void refreshExamples() {
+        if (list==null || excluding) return;
+        for (int i=0;i<list.getChildCount();i++) {
+            View row=list.getChildAt(i);
+            if (row instanceof LinearLayout line && line.getTag() instanceof String album) examples(line,album);
+        }
+    }
+    private void examples(LinearLayout row,String album) {
+        TextView text=(TextView)((LinearLayout)row.getChildAt(1)).getChildAt(2);
+        String now=excluding?"":org.examplesOf(album);
+        if (!now.contentEquals(text.getText())) text.setText(now);
+        text.setVisibility(now.isEmpty()?View.GONE:View.VISIBLE);
+    }
     private final BaseAdapter adapter=new BaseAdapter() {
         public int getCount(){return shown.size();}
         public Object getItem(int i){return shown.get(i);}
@@ -262,6 +277,7 @@ final class AlbumPicker {
                 LinearLayout labels=ui.col();
                 ui.put(labels,ui.line("",16,INK,false),0);
                 ui.put(labels,ui.line("",14,SUB,false),4);
+                ui.put(labels,ui.line("",14,SUB,false),2);
                 ui.add(row,labels,0,WRAP,16,0,1);
                 if (setup) {
                     MaterialCheckBox check=new MaterialCheckBox(ui.a); check.setFocusable(false); check.setClickable(false);
@@ -281,8 +297,10 @@ final class AlbumPicker {
             if (a.cover!=null) hint=String.format(Locale.KOREA,"%,d장  ·  %s",a.count,hint);
             ((TextView)labels.getChildAt(0)).setText(name);
             ((TextView)labels.getChildAt(1)).setText(hint);
+            examples(row,a.key);
             if (setup) ((MaterialCheckBox)row.getChildAt(2)).setChecked(chosen.contains(a.key));
-            row.setContentDescription(Rules.folder(a.key)+", "+a.count+"장"+(setup&&chosen.contains(a.key)?", 선택됨":""));
+            row.setContentDescription(Rules.folder(a.key)+", "+a.count+"장"+(setup&&chosen.contains(a.key)?", 선택됨":"")+
+                    (excluding || org.examplesOf(a.key).isEmpty()?"":", "+org.examplesOf(a.key)));
             return row;
         }
     };

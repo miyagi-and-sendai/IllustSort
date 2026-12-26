@@ -22,8 +22,15 @@ final class Verdict {
     boolean recheckable() { return !done && !manual && label.equals(Rules.CHECK); }
     static Verdict skip(String why) { return new Verdict(Rules.SKIP, "", why, ""); }
     Verdict change(String chosen) {
-        return new Verdict(chosen, hint, detail, example, true, false);
+        return together() ? new Verdict(chosen, hint, "", "", true, false) :
+                new Verdict(chosen, hint, detail, example, true, false);
     }
+    static final String TOGETHER="확인한 그림과 비슷해서 함께 지정했어요.";
+    /** Follows a picture the user confirmed. Never moved automatically and never an example. */
+    Verdict join(String chosen, String confirmed) {
+        return new Verdict(chosen, hint, TOGETHER, confirmed, true, false);
+    }
+    boolean together() { return manual && detail.equals(TOGETHER); }
     Verdict finished() { return new Verdict(label, hint, detail, example, manual, true); }
     boolean ready() { return !done && !label.equals(Rules.CHECK) && !label.equals(Rules.SKIP); }
 }

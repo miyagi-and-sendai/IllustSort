@@ -169,7 +169,7 @@ final class Store extends SQLiteOpenHelper {
                 }
             }
             for (String table:new String[]{"results","feedback","features"}) {
-                String extra=table.equals("results")?"done":table.equals("feedback")?"kind=0":"0";
+                String extra=table.equals("results")?"done":table.equals("feedback")?"kind IN (0,-2)":"0";
                 try (Cursor c=db.rawQuery("SELECT id,stamp,"+extra+" FROM "+table,null)) {
                     while (c.moveToNext()) {
                         String id=c.getString(0),stamp=c.getString(1);
@@ -209,10 +209,33 @@ final class Store extends SQLiteOpenHelper {
         try {
             choices.forEach((photo,choice)->{
                 save(photo,choice,rev);
-                mark(db,photo,choice.label,choice.ready()?Examples.ASSIGNED:Examples.OMIT);
+                mark(db,photo,choice.label,Examples.kind(choice));
             });
             db.setTransactionSuccessful();
         } finally { db.endTransaction(); }
+    }
+    /** Puts back the decision, the example mark and the vector from before a choice. */
+    void restoreChoices(java.util.List<Organizer.Before> earlier,String rev) {
+        SQLiteDatabase db=getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Organizer.Before b:earlier) {
+                save(b.photo,b.verdict,rev);
+                if (b.mark==null) db.delete("feedback","id=?",new String[]{b.photo.key});
+                else {
+                    ContentValues row=new ContentValues();
+                    row.put("id",b.photo.key);row.put("stamp",b.mark.stamp);
+                    row.put("label",b.mark.label);row.put("kind",b.mark.kind);
+                    db.replaceOrThrow("feedback",null,row);
+                }
+                if (b.vector!=null) feature(b.photo,b.vector);
+            }
+            db.setTransactionSuccessful();
+        } finally { db.endTransaction(); }
+    }
+    /** A copy lands in a reference album, where it would otherwise count as an example. */
+    void copied(Photo copy,Verdict choice) {
+        if (choice.together()) mark(getWritableDatabase(),copy,choice.label,Examples.TOGETHER);
     }
     void save(Photo p,Verdict result,String rev) {
         ContentValues row=identity(p,rev);

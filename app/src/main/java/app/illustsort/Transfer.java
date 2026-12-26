@@ -70,8 +70,7 @@ final class Transfer {
                 throw new IOException("이동 결과를 갤러리에서 확인해 주세요.");
             return check;
         } else {
-            copy(context,collection,source,item.destination,chosen,excluded);
-            return null;
+            return copy(context,collection,source,item.destination,chosen,excluded);
         }
     }
 
@@ -125,7 +124,7 @@ final class Transfer {
         }
     }
 
-    private static void copy(Context context,Uri images,Photo photo,String dest,Set<String> chosen,AlbumExclusions excluded) throws Exception {
+    private static Photo copy(Context context,Uri images,Photo photo,String dest,Set<String> chosen,AlbumExclusions excluded) throws Exception {
         ContentResolver resolver=context.getContentResolver();
         ContentValues values=new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME,photo.name);
@@ -163,6 +162,10 @@ final class Transfer {
         } finally {
             if (!published) resolver.delete(temp,null,null);
         }
+        try (Cursor c=resolver.query(temp,Photo.COLUMNS,null,null,null)) {
+            String volume=MediaStore.getVolumeName(images);
+            return c!=null && c.moveToFirst()?new Photo(c,volume,MediaStore.getVersion(context,volume)):null;
+        } catch (RuntimeException unavailable) { return null; } // The copy itself is complete.
     }
     private Transfer() {}
 }

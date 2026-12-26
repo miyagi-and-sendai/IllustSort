@@ -9,6 +9,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import java.io.BufferedInputStream;
 import java.io.DataInputStream;
@@ -19,7 +20,6 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.channels.FileChannel;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
 import ai.onnxruntime.OnnxTensor;
@@ -27,7 +27,6 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
-import ai.onnxruntime.providers.NNAPIFlags;
 
 /** Single inference worker. A reusable direct tensor stays alive for its entire session. */
 final class Vision implements AutoCloseable {
@@ -35,6 +34,7 @@ final class Vision implements AutoCloseable {
     private final ModelInput spec;
     private final OrtEnvironment env;
     private final ByteBuffer model;
+    private final Pace pace=new Pace();
     private OrtSession session;
     private boolean accelerated;
     private final boolean benchmarking;
@@ -54,8 +54,12 @@ final class Vision implements AutoCloseable {
     private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
 
     Vision(Context context,ModelInput spec) throws IOException,OrtException {
-        this(context,spec,Acceleration.enabled(context,spec.asset),null);
+        this(context,spec,Acceleration.enabled(context,spec.asset));
     }
+    Vision(Context context,ModelInput spec,boolean accelerated) throws IOException,OrtException {
+        this(context,spec,accelerated,null);
+    }
+    /** With a profile this is a test: it never changes to the CPU on its own. An empty name records nothing. */
     Vision(Context context,ModelInput spec,boolean accelerated,String profile) throws IOException,OrtException {
         this.context=context;
         this.spec=spec;
@@ -64,15 +68,12 @@ final class Vision implements AutoCloseable {
         int side=spec.side;
         env=OrtEnvironment.getEnvironment();
         env.setTelemetry(false);
-        try (AssetFileDescriptor fd=context.getAssets().openFd(spec.asset);
-             FileInputStream file=fd.createInputStream()) {
-            model=file.getChannel().map(FileChannel.MapMode.READ_ONLY,fd.getStartOffset(),fd.getLength());
-        }
+        model=map(spec.asset);
+        if (guarded()) Npu.enter(Acceleration.prefs(context));
         try { session=open(accelerated,profile); }
         catch (OrtException | RuntimeException | LinkageError error) {
-            if (!accelerated || benchmarking) throw error;
-            disableAcceleration();
-            session=open(false,null);
+            if (!accelerated || benchmarking) { unguard(); throw error; }
+            toCpu();
         }
         try {
             pixels=new int[side*side];
@@ -85,29 +86,72 @@ final class Vision implements AutoCloseable {
             outputs=Collections.singleton(spec.output);
         } catch (OrtException | RuntimeException | Error e) {
             session.close();
+            unguard();
             throw e;
         }
     }
+    private ByteBuffer map(String asset) throws IOException {
+        try (AssetFileDescriptor fd=context.getAssets().openFd(asset);
+             FileInputStream file=fd.createInputStream()) {
+            return file.getChannel().map(FileChannel.MapMode.READ_ONLY,fd.getStartOffset(),fd.getLength());
+        }
+    }
+    // The test writes its own note before it starts.
+    private boolean guarded() { return accelerated && !benchmarking; }
+    private void unguard() { if (guarded()) Npu.leave(Acceleration.prefs(context)); }
 
+    private int wanted() {
+        PowerManager power=context.getSystemService(PowerManager.class);
+        boolean constrained=power!=null && (power.isPowerSaveMode() ||
+                power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_MODERATE);
+        return Pace.wanted(constrained,Runtime.getRuntime().availableProcessors());
+    }
+    /** Heat, power saving and the cores this process may use now. */
+    static String state(Context context) {
+        PowerManager power=context.getSystemService(PowerManager.class);
+        String cores="";
+        try (java.io.BufferedReader in=new java.io.BufferedReader(new java.io.FileReader("/proc/thread-self/status"))) {
+            for (String line;(line=in.readLine())!=null;) if (line.startsWith("Cpus_allowed_list:")) cores=" · 쓸 수 있는 코어 "+line.substring(18).trim();
+        } catch (IOException | RuntimeException unavailable) { /* Only information. */ }
+        return "발열 단계 "+(power==null?"?":power.getCurrentThermalStatus())+(power!=null && power.isPowerSaveMode()?" · 절전":"")+cores;
+    }
     private OrtSession open(boolean hardware,String profile) throws OrtException {
-        try (OrtSession.SessionOptions opts=new OrtSession.SessionOptions()) {
-            PowerManager power=context.getSystemService(PowerManager.class);
-            boolean constrained=power!=null && (power.isPowerSaveMode() ||
-                    power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_MODERATE);
-            int cores=Runtime.getRuntime().availableProcessors();
-            opts.setIntraOpNumThreads(Math.min(cores,constrained?2:4));
-            opts.setInterOpNumThreads(1);
-            opts.addConfigEntry("session.intra_op.allow_spinning","0");
-            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-            if (hardware) opts.addNnapi(EnumSet.of(NNAPIFlags.CPU_DISABLED));
-            if (profile!=null) opts.enableProfiling(profile);
+        long from=System.nanoTime();
+        int threads=pace.start(wanted(),SystemClock.elapsedRealtime());
+        OrtSession made=hardware?Npu.open(context,env,spec.asset,model,()->options(threads,profile)):cpu(threads,profile);
+        if (!benchmarking) Stages.opened(spec.title,(hardware?"NPU":"CPU "+threads+"스레드")+" · "+state(context),from);
+        return made;
+    }
+    private OrtSession cpu(int threads,String profile) throws OrtException {
+        try (OrtSession.SessionOptions opts=options(threads,profile)) {
+            if (spec.lean) opts.addConfigEntry("optimization.disable_specified_optimizers","ConstantFolding");
             return env.createSession(model.duplicate(),opts);
         }
     }
+    static OrtSession.SessionOptions options(int threads,String profile) throws OrtException {
+        OrtSession.SessionOptions opts=new OrtSession.SessionOptions();
+        try {
+            opts.setIntraOpNumThreads(threads);
+            opts.setInterOpNumThreads(1);
+            opts.addConfigEntry("session.intra_op.allow_spinning","0");
+            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+            if (profile!=null && !profile.isEmpty()) opts.enableProfiling(profile);
+            return opts;
+        } catch (OrtException | RuntimeException | Error e) { opts.close(); throw e; }
+    }
 
-    private void disableAcceleration() {
+    private void toCpu() throws OrtException {
+        unguard();
         accelerated=false;
         Acceleration.fallback(context,spec);
+        session=open(false,null);
+    }
+    /** A session keeps the threads it was opened with, so a short warm spell would slow a whole run. */
+    private void adapt() throws OrtException {
+        long now=SystemClock.elapsedRealtime();
+        if (accelerated || benchmarking || !pace.due(now) || !pace.changed(wanted(),now)) return;
+        session.close();
+        session=open(false,null);
     }
 
     static Bitmap decode(Context context, Uri uri, int edge) throws IOException {
@@ -131,6 +175,7 @@ final class Vision implements AutoCloseable {
     }
 
     float[] run(Bitmap image) throws OrtException {
+        adapt();
         int side=spec.side,w=side,h=side;
         if (spec.fit) {
             float ratio=(float)side/Math.max(image.getWidth(),image.getHeight());
@@ -168,9 +213,8 @@ final class Vision implements AutoCloseable {
             return result;
         } catch (OrtException | RuntimeException | LinkageError error) {
             if (!accelerated || benchmarking) throw error;
-            disableAcceleration();
             session.close();
-            session=open(false,null);
+            toCpu();
             return infer();
         }
     }
@@ -207,6 +251,6 @@ final class Vision implements AutoCloseable {
     public void close() throws OrtException {
         if (outputTensor!=null) outputTensor.close();
         tensor.close();
-        try { session.close(); } finally { square.recycle(); }
+        try { session.close(); } finally { unguard(); square.recycle(); }
     }
 }

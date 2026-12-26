@@ -11,6 +11,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -44,6 +45,13 @@ final class Ui {
     int dp(float n) { return Math.round(n*a.getResources().getDisplayMetrics().density); }
     int width() {return a.getResources().getConfiguration().screenWidthDp;}
     int height() {return a.getResources().getConfiguration().screenHeightDp;}
+    /** The most a bottom sheet takes of a window, in dp. */
+    static int tallest(int height) { return Math.max(280,height-(height<525?0:48)); }
+    /** The system bar below the window in dp. It is already right while the window is changing. */
+    int inset() {
+        int bottom=a.getWindowManager().getCurrentWindowMetrics().getWindowInsets().getInsets(WindowInsets.Type.systemBars()).bottom;
+        return Math.round(bottom/a.getResources().getDisplayMetrics().density);
+    }
     int margin() { return width()>620?24:16; }
     int columns() { return Math.max(2,Math.min(7,(width()-2*margin()+12)/158)); }
     static String count(int n) { return String.format(java.util.Locale.KOREA,"%,d",n); }
@@ -146,7 +154,7 @@ final class Ui {
             View frame=(View)sheet.getParent();
             ViewGroup.LayoutParams size=frame.getLayoutParams(); size.height=MATCH; frame.setLayoutParams(size);
         }
-        motion.setMaxHeight(dp(Math.max(280,height()-(height()<525?0:48))));
+        motion.setMaxHeight(dp(tallest(height())));
         motion.setSkipCollapsed(true);
         motion.setState(BottomSheetBehavior.STATE_EXPANDED);
         return d;

@@ -56,7 +56,9 @@ final class PhotoPipeline implements AutoCloseable {
         if (index>=photos.size()) { next=null; return; }
         Photo p=photos.get(index++);
         next=decoder.submit(()->{
+            long from=System.nanoTime();
             Bitmap image=Vision.decode(context,p.uri,Engine.EDGE);
+            Stages.add(Stages.Part.DECODE,from);
             try { return new Frame(image,repeatedSizes.contains(p.size)?digest(image):null); }
             catch (Exception | Error failure) { image.recycle(); throw failure; }
         });
@@ -77,7 +79,8 @@ final class PhotoPipeline implements AutoCloseable {
     }
     private Frame take(Photo expected) throws Exception {
         if (next==null || photos.get(index-1)!=expected) throw new IllegalStateException("분류 순서가 바뀌었어요.");
-        try { return next.get(); }
+        long from=System.nanoTime();
+        try { Frame frame=next.get(); Stages.add(Stages.Part.WAIT,from); return frame; }
         catch (ExecutionException e) {
             if (e.getCause() instanceof Error error) throw error;
             if (broken(e.getCause())) throw new Unreadable(e.getCause());

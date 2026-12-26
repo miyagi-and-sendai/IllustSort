@@ -10,6 +10,11 @@ import java.util.Set;
 /** User labels and derived feature blobs have separate lifetimes. A photo gets one vote. */
 final class Examples {
     static final int OMIT=-1, ASSIGNED=0, PICKED=1, MAX=128;
+    /** Assigned by the app together with a similar picture. Keeps its vector but never teaches. */
+    static final int TOGETHER=-2;
+    static int kind(Verdict choice) {
+        return !choice.ready()?OMIT:choice.together()?TOGETHER:ASSIGNED;
+    }
     /** Enough for a first answer. Only albums that need more go on to MAX. */
     static final int FIRST=16;
     static final class Mark {
@@ -26,12 +31,20 @@ final class Examples {
     /** Chosen but not analysed yet. A review of the first ones decides whether they are needed. */
     final Map<String,List<Photo>> waiting=new LinkedHashMap<>();
     int missing;
+    /** Per album: examples in use, and first ones not analysed yet. */
+    private final Map<String,Integer> ready=new HashMap<>(), unread=new HashMap<>();
+    /** Examples in use now, and how many there will be once everything planned is read. */
+    int[] progress(String label,java.util.Set<String> weak) {
+        int now=ready.getOrDefault(label,0), all=now+unread.getOrDefault(label,0);
+        if (weak!=null && weak.contains(label)) all+=waiting.getOrDefault(label,List.of()).size();
+        return new int[]{now,all};
+    }
 
     Mark locate(Photo photo,Move move) {
         Mark mark=marks.get(photo.key);
         if (mark==null) return null;
         // Older versions stored the pre-move fingerprint. Require a matching manual move.
-        if (!mark.stamp.equals(photo.fingerprint()) && !(mark.kind==ASSIGNED &&
+        if (!mark.stamp.equals(photo.fingerprint()) && !((mark.kind==ASSIGNED || mark.kind==TOGETHER) &&
                 move!=null && !move.automatic && move.matches(photo))) return null;
         if (mark.kind>=0) personal.put(photo.key,photo);
         return mark;
@@ -104,7 +117,8 @@ final class Examples {
                 if (skipped.contains(p)) continue;
                 active.put(p.key,p);
                 activeLabels.put(p.key,label);
-                if (!cached(p)) missing++;
+                if (cached(p)) ready.merge(label,1,Integer::sum);
+                else { missing++; unread.merge(label,1,Integer::sum); }
             }
         }
         albums.clear();

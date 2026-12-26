@@ -2,12 +2,14 @@ package app.illustsort;
 
 /** Model metadata and exact lookup tables for the original 8-bit RGB transform. */
 final class ModelInput {
-    final String name, asset, output;
+    final String name, title, asset, output;
     final int side, background;
     final boolean fit, detector;
     private final float[][] table=new float[3][256];
-    ModelInput(String name,String asset,int side,String output,int background,boolean fit,float[] mean,float[] sd) {
-        this.name=name; this.asset=asset; this.side=side; this.output=output;
+    /** On the CPU the 8-bit weights are widened in every run instead of once, which saves hundreds of megabytes. */
+    final boolean lean;
+    ModelInput(String name,String asset,boolean lean,int side,String output,int background,boolean fit,float[] mean,float[] sd) {
+        this.name=name; title=asset.startsWith("wd")?"WD":"CCIP"; this.asset=asset; this.lean=lean; this.side=side; this.output=output;
         this.background=background;this.fit=fit;detector=mean==null;
         if (!detector) for (int channel=0;channel<3;channel++) {
             for (int i=0;i<256;i++) table[channel][i]=(i/255f-mean[channel])/sd[channel];

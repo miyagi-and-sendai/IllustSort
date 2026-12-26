@@ -1,6 +1,6 @@
 IllustSort
 
-앱 코드는 MIT 라이선스를 따릅니다. AI 모델과 라이브러리는 아래의 각 라이선스를 따릅니다.
+MIT 라이선스는 IllustSort의 코드에만 적용됩니다. AI 모델과 라이브러리는 아래의 각 라이선스를 따릅니다.
 
 
 1. AI 모델: CCIP
@@ -10,21 +10,20 @@ IllustSort
 - 출처: https://huggingface.co/deepghs/ccip
   https://huggingface.co/deepghs/ccip_onnx
 - 라이선스: OpenRAIL
-- 바꾼 점: IllustSort가 용량을 줄이려고 큰 가중치를 8비트로 바꿨습니다.
+- 바꾼 점: IllustSort가 용량을 줄이려고 큰 가중치를 8비트로 바꾸고, 입력 크기를 고정하고, 일부 연산을 같은 계산으로 합쳤습니다.
 
 모델 페이지에는 "openrail"이라고만 적혀 있고 라이선스 전문은 없습니다. 그래서 이 앱은 표준 문서인 BigScience OpenRAIL-M(OpenRAIL-M.txt)의 조건에 맞춰 모델을 나눕니다.
 
 사용 제한: 이 앱과 모델을 쓰거나 다시 나누는 사람은 OpenRAIL-M.txt의 5조와 Attachment A를 지켜야 합니다. 법을 어기거나, 남을 해치거나 괴롭히거나, 차별하거나, 미성년자를 착취하는 데 쓸 수 없습니다. 전체 목록은 Attachment A에 있습니다. 모델을 다시 나눌 때는 이 제한과 라이선스 전문을 함께 전해야 합니다.
 
 
-2. AI 모델: SigLIP 2
+2. AI 모델: WD ViT Tagger v3
 
-- 이름: SigLIP 2 Base patch16 224 (장면과 그림 종류 비교)
-- 만든 이: Google
-- 출처: https://huggingface.co/google/siglip2-base-patch16-224
-- ONNX 변환과 양자화: https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX
+- 이름: WD ViT Tagger v3 (장면과 그림 종류 비교)
+- 만든 이: SmilingWolf
+- 출처: https://huggingface.co/SmilingWolf/wd-vit-tagger-v3
 - 라이선스: Apache License 2.0 (Apache-2.0.txt)
-- 바꾼 점: 양자화된 시각 모델을 그대로 넣었습니다. 문장 모델은 넣지 않고, 문장 16개의 특징값만 미리 계산해 넣었습니다.
+- 바꾼 점: IllustSort가 태그를 고르는 마지막 층을 빼고, 계산 결과가 같은 합성곱 구조로 바꾸고, 큰 가중치를 8비트로 바꿨습니다. 그림과 사진을 가르는 작은 기준값(art.bin)은 IllustSort가 따로 만들었습니다.
 
 
 3. 라이브러리와 아이콘

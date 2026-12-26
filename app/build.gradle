@@ -1,8 +1,13 @@
+import javax.inject.Inject
+
 plugins { id 'com.android.application' }
 // An installed app updates only under the ID it was first installed with, so a
 // personal build keeps its own ID and launcher name outside Git.
 // -Pshare builds the APK for other people: the default ID and a separate key.
 def share = project.hasProperty('share')
+// -Pnpu adds Qualcomm's NPU driver, which has its own terms. It is for builds you use yourself.
+def npu = project.hasProperty('npu')
+if (share && npu) throw new GradleException('-Pshare와 -Pnpu는 함께 쓸 수 없어요. 나눠 줄 APK에는 Qualcomm 라이브러리를 넣지 않아요.')
 def identity = new Properties()
 def identityFile = rootProject.file('.local/app.properties')
 if (share) logger.lifecycle('나눠 줄 APK를 빌드해요. 개인용 앱 ID와 서명을 쓰지 않아요.')
@@ -20,7 +25,11 @@ android {
         versionCode 15
         versionName '0.9.3'
         buildConfigField 'boolean', 'ART', 'true'
-        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        buildConfigField 'boolean', 'NPU', npu.toString()
+        // Change it with the libraries below. NPU graphs made by another version are built again.
+        buildConfigField 'String', 'QNN', '"1.29.0-2.42.0"'
+        // The QNN build of ONNX Runtime has no other libraries.
+        ndk { if (npu) abiFilters 'arm64-v8a' else abiFilters 'arm64-v8a', 'x86_64' }
     }
     def releaseKey = rootProject.file(share ? '.local/share.p12' : '.local/release.p12')
     def passFile = rootProject.file(share ? '.local/share.password' : '.local/keystore.password')
@@ -36,6 +45,11 @@ android {
         }
         buildTypes.release.signingConfig = signingConfigs.local
     }
+    if (npu) {
+        sourceSets.main.assets.srcDir 'src/npu/assets'
+        sourceSets.debug.manifest.srcFile 'src/npu/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/npu/AndroidManifest.xml'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -44,11 +58,15 @@ android {
     // Lets a unit test build a Photo from a fake row.
     testOptions.unitTests.returnDefaultValues = true
     androidResources { noCompress += ['onnx','bin'] }
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs {
+        useLegacyPackaging = true
+        // Left out: GPU, the older DSP, and NPUs before Snapdragon 8 Gen 2.
+        excludes += ['**/libQnnGpu.so', '**/libQnnDsp*.so', '**/libQnnHtpV68*.so', '**/libQnnHtpV69*.so']
+    } }
 }
 // Models are not in Git. Without this check the APK builds and only fails on the phone.
 def modelDir = file('src/main/assets')
-def requiredModels = ['siglip.onnx', 'ccip.onnx', 'prompts.bin']
+def requiredModels = ['wd.onnx', 'ccip.onnx', 'art.bin']
 def checkModels = tasks.register('checkModels') {
     description = 'Fails when the generated model files are missing.'
     doLast {
@@ -59,12 +77,48 @@ def checkModels = tasks.register('checkModels') {
 }
 // Unit tests and lint do not package assets, so they still run without the models.
 tasks.matching { it.name ==~ /merge(Debug|Release)Assets/ }.configureEach { dependsOn checkModels }
+configurations { qualcomm { canBeConsumed = false } }
+// A copy in libs/ is used first, so that a build can run without a connection.
+def library = { String name ->
+    def (group, module, version) = name.split(':')
+    def local = file("libs/${module}-${version}.aar")
+    local.isFile() ? files(local) : "${name}@aar"
+}
+if (npu) {
+    // Qualcomm's terms and notices go into the APK as they come in its package. None of its files are in Git.
+    def notices = tasks.register('qualcommNotices', QualcommNotices) {
+        packages.from(configurations.qualcomm)
+        output.set(layout.buildDirectory.dir('generated/qualcommNotices'))
+    }
+    androidComponents.onVariants(androidComponents.selector().all()) {
+        it.sources.assets.addGeneratedSourceDirectory(notices) { task -> task.output }
+    }
+}
+abstract class QualcommNotices extends DefaultTask {
+    @InputFiles abstract ConfigurableFileCollection getPackages()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+    @Inject abstract FileSystemOperations getFiles()
+    @Inject abstract ArchiveOperations getArchives()
+    @TaskAction void copy() {
+        files.sync {
+            from(archives.zipTree(packages.singleFile)) { include 'LICENSE.pdf', 'NOTICE.txt' }
+            into output.dir('licenses/qualcomm')
+        }
+        ['LICENSE.pdf', 'NOTICE.txt'].each {
+            if (!output.file("licenses/qualcomm/$it").get().asFile.isFile()) throw new GradleException("Qualcomm 패키지에 $it 파일이 없어요.")
+        }
+    }
+}
 dependencies {
     implementation 'com.google.android.material:material:1.14.0'
-    if (file('libs/onnxruntime-android-1.22.0.aar').exists()) {
-        implementation files('libs/onnxruntime-android-1.22.0.aar')
+    if (npu) {
+        // Together or not at all: this ONNX Runtime was built for this driver version.
+        implementation library('com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0')
+        implementation library('com.qualcomm.qti:qnn-runtime:2.42.0')
+        qualcomm library('com.qualcomm.qti:qnn-runtime:2.42.0')
     } else {
-        implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+        // Newer versions ask for the network to send usage data. Check the merged permissions before changing this.
+        implementation library('com.microsoft.onnxruntime:onnxruntime-android:1.22.0')
     }
     if (file('test-libs/junit-4.13.2.jar').exists()) {
         testImplementation fileTree(dir:'test-libs', include:'*.jar')

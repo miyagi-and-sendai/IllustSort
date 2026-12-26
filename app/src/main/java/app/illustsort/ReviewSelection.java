@@ -22,5 +22,10 @@ final class ReviewSelection {
         if (reviewTab(label)) transfers.remove(id);
         else transfers.add(id);
     }
+    /** The next picture that still needs a decision, or -1. Never wraps around. */
+    static int next(int current,int size,java.util.function.IntPredicate handled) {
+        for (int i=current+1;i<size;i++) if (!handled.test(i)) return i;
+        return -1;
+    }
     void clear() { transfers.clear(); group.clear(); }
 }
