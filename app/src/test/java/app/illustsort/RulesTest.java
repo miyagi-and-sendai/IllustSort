@@ -85,4 +85,11 @@ public class RulesTest {
         assertFalse(uncertain.change("셋째").finished().ready());
         assertFalse(Verdict.skip("").ready());
     }
+    @Test public void smallSamplesAreValid() {
+        java.util.List<Integer> photos=java.util.List.of(9,8,7,6);
+        assertEquals(java.util.List.of(),Rules.sample(photos,0));
+        assertEquals(java.util.List.of(9),Rules.sample(photos,1));
+        assertEquals(java.util.List.of(9,6),Rules.sample(photos,2));
+        assertEquals(java.util.List.of(),Rules.sample(java.util.List.of(),0));
+    }
 }

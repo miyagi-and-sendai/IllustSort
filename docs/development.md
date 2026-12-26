@@ -1,6 +1,6 @@
 # IllustSort 개발 메모
 
-패키지 `app.illustsort` · 개인용 v0.9.2 · 최소 API 30 · 대상 API 36
+패키지 `app.illustsort` · 개인용 v0.9.3 · 최소 API 30 · 대상 API 36
 
 ## 빌드
 
@@ -60,6 +60,11 @@ python -m venv .venv
 - [JobScheduler의 주기 작업](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long,long))으로 기본 6시간 간격, 30분의 실행 여유를 설정합니다. 전력 상태와 기기 정책에 따라 지연될 수 있습니다. 새 사진마다 정리하는 선택 모드에서만 백그라운드 변경 감지를 등록합니다. 기본 주기 모드는 상주 서비스나 인터넷 연결을 사용하지 않습니다.
 - 이동 전 파일의 식별자, 저장소 버전, 수정 이력, 원래 경로 및 이름 충돌을 확인합니다. 이동 예정 기록을 먼저 기록한 뒤 MediaStore에서 경로를 변경하고 결과를 대조합니다. 복사본은 SHA-256을 확인한 뒤 공개합니다. 시스템이 복사 과정에서 위치 정보를 제외할 수 있습니다.
 - [모든 파일에 대한 접근](https://developer.android.com/training/data-storage/manage-all-files?hl=ko)과 관련한 Google Play의 권한 제한에 대해 Android Lint 경고가 1건 있습니다. 개인 기기에 직접 설치하는 빌드입니다. 공개 스토어 심사를 진행하지 않았습니다.
+
+## v0.9.3 갤러리 열기 오류 수정
+
+- 앨범의 첫 예시 16장 가운데 15장만 분석된 상태에서 나머지 1장을 고를 때 `Rules.sample`이 `IllegalArgumentException`을 던졌습니다. 첫 분석이 이 상태에서 멈추면 그 뒤로 갤러리를 읽을 때마다 실패했습니다. 이제 1장만 고를 때는 가장 최근 그림을 고릅니다. 분류 방식과 저장한 기록은 v0.9.2와 같습니다.
+- 앨범 크기와 분석을 마친 장수를 바꿔 가며 예시 선택이 이어지는지 단위 테스트로 확인합니다.
 
 ## v0.9.2 이동 후 폴더 정보 갱신
 

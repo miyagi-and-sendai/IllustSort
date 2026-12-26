@@ -104,7 +104,7 @@ final class Rules {
     /** Keep the most recent submissions plus a sample spanning the album's history. */
     static <T> List<T> sample(List<T> newestFirst, int limit) {
         if (newestFirst.size() <= limit) return new ArrayList<>(newestFirst);
-        if (limit < 2) throw new IllegalArgumentException();
+        if (limit < 2) return new ArrayList<>(newestFirst.subList(0, Math.max(0, limit)));
         int latest = Math.min(6, limit / 3);
         List<T> chosen = new ArrayList<>(newestFirst.subList(0, latest));
         for (int i = 0; i < limit - latest; i++) {
