@@ -25,7 +25,7 @@
 
 안드로이드 11 이상이면 쓸 수 있어요. 휴대폰에서 따라 해 주세요.
 
-1. **[github.com/miyagi-and-sendai/IllustSort/releases](https://github.com/miyagi-and-sendai/IllustSort/releases/latest/download/IllustSort.apk).** <-- 여기에서 앱을 받아요. (약 160MB라서 와이파이를 권해요.)
+1. **[github.com/miyagi-and-sendai/IllustSort/releases](https://github.com/miyagi-and-sendai/IllustSort/releases/latest/).** <-- 여기에서 앱을 받아요. (약 160MB라서 와이파이를 권해요.)
 2. 받은 `IllustSort.apk` 파일을 눌러요.
 3. "출처를 알 수 없는 앱" 안내가 나오면 **설정**에서 허용하고 돌아와요. Play 스토어 밖에서 받은 앱이라 나오는 안내예요.
 4. **설치**를 눌러요.
