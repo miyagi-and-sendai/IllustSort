@@ -18,7 +18,7 @@ SDK의 `apksigner verify --verbose`로 서명을 검증하고 `zipalign -c -P 16
 
 ### NPU를 쓰는 APK
 
-직접 쓸 APK에 스냅드래곤 NPU를 넣으려면 `-Pnpu`를 붙입니다. 필요한 라이브러리는 Maven Central에서 받으며 Qualcomm의 이용 조건을 따릅니다. 자세한 내용은 [README](../README.md#npu로-쓰려면-직접-빌드하기)에 있습니다.
+직접 쓸 APK에 스냅드래곤 NPU를 넣으려면 `-Pnpu`를 붙입니다. 필요한 라이브러리는 Maven Central에서 받으며 Qualcomm의 이용 조건을 따릅니다. 자세한 내용은 [직접 빌드하기](npu.md)에 있습니다.
 
 ```sh
 ./gradlew testReleaseUnitTest assembleRelease -Pnpu
