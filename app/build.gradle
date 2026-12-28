@@ -22,8 +22,8 @@ android {
         manifestPlaceholders = [launcher: identity.getProperty('launcher', 'app.illustsort.Launcher')]
         minSdk 30
         targetSdk 36
-        versionCode 23
-        versionName '0.10.0'
+        versionCode 24
+        versionName '0.10.1'
         buildConfigField 'boolean', 'ART', 'true'
         buildConfigField 'boolean', 'NPU', npu.toString()
         // Change it with the libraries below. NPU graphs made by another version are built again.

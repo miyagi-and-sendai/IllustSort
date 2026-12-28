@@ -1,6 +1,6 @@
 # IllustSort 개발 메모
 
-패키지 `app.illustsort` · v0.10.0 · 최소 API 30 · 대상 API 36
+패키지 `app.illustsort` · v0.10.1 · 최소 API 30 · 대상 API 36
 
 ## 빌드
 
@@ -68,6 +68,10 @@ python -m venv .venv
 - [JobScheduler의 주기 작업](https://developer.android.com/reference/android/app/job/JobInfo.Builder#setPeriodic(long,long))으로 기본 6시간 간격, 30분의 실행 여유를 설정합니다. 전력 상태와 기기 정책에 따라 지연될 수 있습니다. 새 사진마다 정리하는 선택 모드에서만 백그라운드 변경 감지를 등록합니다. 기본 주기 모드는 상주 서비스나 인터넷 연결을 사용하지 않습니다. 화면에서 시작한 긴 작업만 끝날 때까지 `ProgressService`를 씁니다.
 - 이동 전 파일의 식별자, 저장소 버전, 수정 이력, 원래 경로 및 이름 충돌을 확인합니다. 이동 예정 기록을 먼저 기록한 뒤 MediaStore에서 경로를 변경하고 결과를 대조합니다. 복사본은 SHA-256을 확인한 뒤 공개합니다. 시스템이 복사 과정에서 위치 정보를 제외할 수 있습니다.
 - [모든 파일에 대한 접근](https://developer.android.com/training/data-storage/manage-all-files?hl=ko)과 관련한 Google Play의 권한 제한에 대해 Android Lint 경고가 1건 있습니다. 개인 기기에 직접 설치하는 빌드입니다. 공개 스토어 심사를 진행하지 않았습니다.
+
+## v0.10.1 확인 버튼 문구
+
+- 검토 화면의 주 버튼은 추정과 추천 모두에서 **○○ 앨범이 맞아요**로 표시합니다. 누를 때의 동작과 자리는 v0.10.0과 같습니다.
 
 ## v0.10.0 새 모델과 이어서 검토하기
 

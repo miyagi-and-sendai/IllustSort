@@ -217,8 +217,8 @@ final class ReviewSheet {
         primary.setEnabled(true);
         if (ready && v.together()) act(name+" 앨범이 맞아요",()->decide(v.label,false));
         else if (decided || !ok) act("다음 그림 확인",this::advance);
-        else if (ready) act(picks.transfers.contains(p.key)?"선택 해제":"이 사진 선택",this::select);
-        else if (guess) act(name+" 앨범으로 지정",()->decide(v.hint,true));
+        else if (ready) act(picks.transfers.contains(p.key)?"선택 해제":name+" 앨범이 맞아요",this::select);
+        else if (guess) act(name+" 앨범이 맞아요",()->decide(v.hint,true));
         else { act("추천할 앨범이 없어요",()->{}); primary.setEnabled(false); }
     }
     private void act(String text,Runnable run) {
